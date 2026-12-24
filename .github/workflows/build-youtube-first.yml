@@ -1,0 +1,127 @@
+name: Build YouTube-first APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "YoutubeCar-v17-Personal.apk"
+      - ".github/workflows/build-youtube-first.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: youtube-first-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Patch, rebuild and sign APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download APKTool
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKTOOL_URL="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/iBotPeaches/Apktool/releases/latest \
+            | jq -r '[.assets[] | select(.name | test("^apktool_.*\\.jar$"))] | first | .browser_download_url')"
+          test -n "$APKTOOL_URL" && test "$APKTOOL_URL" != "null"
+          curl -fL "$APKTOOL_URL" -o apktool.jar
+
+      - name: Decode and patch launcher behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s YoutubeCar-v17-Personal.apk
+          java -jar apktool.jar d YoutubeCar-v17-Personal.apk -o decoded --force
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          path = Path("decoded/smali/com/otonoj1301/ytcar/MainActivity.smali")
+          text = path.read_text(encoding="utf-8")
+          marker = """.line 292
+              invoke-direct {p0}, Lcom/otonoj1301/ytcar/MainActivity;->showTermsIfNeeded()V
+
+              invoke-direct {p0}, Lcom/otonoj1301/ytcar/MainActivity;->requestInitialPermissions()V
+
+              return-void
+          .end method"""
+          replacement = """.line 292
+              invoke-direct {p0}, Lcom/otonoj1301/ytcar/MainActivity;->showTermsIfNeeded()V
+
+              invoke-direct {p0}, Lcom/otonoj1301/ytcar/MainActivity;->requestInitialPermissions()V
+
+              const-string v0, "https://m.youtube.com/"
+              invoke-direct {p0, v0}, Lcom/otonoj1301/ytcar/MainActivity;->openService(Ljava/lang/String;)V
+
+              return-void
+          .end method"""
+          if text.count(marker) != 1:
+              raise SystemExit("Could not uniquely locate MainActivity.onCreate() insertion point; refusing to patch.")
+          path.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
+          print("Patched: launcher opens YouTube inside the app after startup.")
+          PY
+
+          grep -A12 -B3 'openService(Ljava/lang/String;)V' decoded/smali/com/otonoj1301/ytcar/MainActivity.smali | tail -20
+
+      - name: Rebuild APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -jar apktool.jar b decoded -o app-unsigned.apk
+          test -s app-unsigned.apk
+          zipalign -f -v 4 app-unsigned.apk app-aligned.apk
+
+      - name: Generate a new signing key and sign APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v \
+            -keystore new-signing-key.jks \
+            -storepass changeit \
+            -keypass changeit \
+            -alias youtube-first \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=YouTube First Build, OU=APK Build, O=Personal, L=NA, ST=NA, C=US"
+          apksigner sign \
+            --ks new-signing-key.jks \
+            --ks-pass pass:changeit \
+            --key-pass pass:changeit \
+            --out YoutubeCar-YouTube-First.apk \
+            app-aligned.apk
+          apksigner verify --verbose --print-certs YoutubeCar-YouTube-First.apk
+          sha256sum YoutubeCar-YouTube-First.apk | tee YoutubeCar-YouTube-First.sha256
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: YoutubeCar-YouTube-First
+          path: |
+            YoutubeCar-YouTube-First.apk
+            YoutubeCar-YouTube-First.sha256
+          if-no-files-found: error
+          retention-days: 14
