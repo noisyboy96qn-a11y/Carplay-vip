@@ -181,14 +181,12 @@ for path in list(root.rglob("*.smali")):
     if re.search(r"waze|wazemod|WazeMod|WazeOverlay", source, re.I):
         path.unlink()
 
-# Remove orphaned synthetic lambdas that forward into removed methods.
-for path in list(root.rglob("*.smali")):
-    if path in (main, player):
-        continue
-    source = path.read_text(encoding="utf-8", errors="ignore")
-    if any(name in source for name in removed_main_methods + removed_player_methods):
-        if "ExternalSyntheticLambda" in path.name or "Synthetic" in path.name:
-            path.unlink()
+# Never delete synthetic lambda classes by matching method-name fragments. D8 uses generic
+# names such as lambda$new$0 across unrelated classes (including AndroidX ComponentActivity).
+# Removing a Waze callback by that heuristic can delete required framework classes and crash
+# the Activity constructor. Keep unrelated generated classes; APKTool can safely package them.
+required_androidx_lambda = root / "smali/androidx/activity/ComponentActivity$$ExternalSyntheticLambda1.smali"
+assert required_androidx_lambda.exists(), "Required AndroidX ComponentActivity synthetic lambda is missing"
 
 # Remove WazeMod package discovery queries from the manifest.
 manifest = root / "AndroidManifest.xml"
