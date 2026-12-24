@@ -1,0 +1,28 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.ltdat.ytcar.geckoviewpoc"
+    compileSdk = 36
+
+    defaultConfig {
+        // A separate applicationId keeps this proof-of-concept installable
+        // alongside the existing YouTube Car APK.
+        applicationId = "com.ltdat.ytcar.geckoviewpoc"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Pinned GeckoView Stable build for reproducible proof-of-concept builds.
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
+}
