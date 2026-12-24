@@ -101,22 +101,22 @@ jobs:
             -keypass changeit \
             -alias youtube-no-waze \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=YouTube No Waze Build, OU=APK Build, O=Personal, L=NA, ST=NA, C=US"
+            -dname "CN=YouTube Hybrid Ad Build, OU=APK Build, O=Personal, L=NA, ST=NA, C=US"
           apksigner sign \
             --ks new-signing-key.jks \
             --ks-pass pass:changeit \
             --key-pass pass:changeit \
             --out YoutubeCar-Hybrid-Ad.apk \
             app-aligned.apk
-          apksigner verify --verbose --print-certs YoutubeCar-YouTube-No-Waze.apk
-          sha256sum YoutubeCar-YouTube-No-Waze.apk | tee YoutubeCar-Hybrid-Ad.sha256
+          apksigner verify --verbose --print-certs YoutubeCar-Hybrid-Ad.apk
+          sha256sum YoutubeCar-Hybrid-Ad.apk | tee YoutubeCar-Hybrid-Ad.sha256
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
           name: YoutubeCar-Hybrid-Ad
           path: |
-            YoutubeCar-YouTube-No-Waze.apk
+            YoutubeCar-Hybrid-Ad.apk
             YoutubeCar-YouTube-No-Waze.sha256
           if-no-files-found: error
           retention-days: 14
