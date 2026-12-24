@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build standalone GeckoView debug APK
+    name: Build standalone GeckoView + uBlock Origin debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -46,6 +46,12 @@ jobs:
           set -euo pipefail
           sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
 
+      - name: Download and verify official signed uBlock Origin XPI
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash geckoview-poc/scripts/download-ublock-origin.sh
+
       - name: Build GeckoView POC
         shell: bash
         run: |
@@ -55,7 +61,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: GeckoView-POC-debug
+          name: GeckoView-POC-uBlock-Origin-debug
           path: geckoview-poc/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
