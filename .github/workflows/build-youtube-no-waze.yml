@@ -31,6 +31,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Node for JavaScript syntax validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -59,6 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s YoutubeCar-v17-Personal.apk
+          python3 -m py_compile .github/scripts/remove_waze.py
           java -jar apktool.jar d YoutubeCar-v17-Personal.apk -o decoded --force
           python3 .github/scripts/remove_waze.py decoded
           if grep -R -n -E 'Lcom/otonoj1301/ytcar/waze/|Lcom/wazemod/api/' decoded/smali; then
@@ -74,9 +81,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node --check decoded/assets/player-bridge.js
           grep -q "processYoutubeAdSkip" decoded/assets/player-bridge.js
           grep -q "MutationObserver" decoded/assets/player-bridge.js
+          grep -q "__YTCarAdDiagnostics" decoded/assets/player-bridge.js
           grep -q "isBlockedAdHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
+          grep -q "isYouTubePageHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
+          grep -q "No Content" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
+          grep -q "shouldInterceptAd(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
           python3 - <<'PY'
           from pathlib import Path
           matches = list(Path("decoded/smali/androidx/activity").glob("ComponentActivity*ExternalSyntheticLambda1.smali"))
