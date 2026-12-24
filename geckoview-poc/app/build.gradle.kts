@@ -20,6 +20,13 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // This POC targets ARM64 Android head units/phones only.
+        // Excluding other ABIs avoids packaging GeckoView native libraries
+        // for x86 and 32-bit ARM devices in the same APK.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     compileOptions {
