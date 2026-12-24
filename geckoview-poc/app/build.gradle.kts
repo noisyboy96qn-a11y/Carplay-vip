@@ -40,6 +40,14 @@ val legacyAautoSdk by configurations.creating {
     isCanBeConsumed = false
 }
 
+tasks.register("resolveLegacyAautoSdkArtifacts") {
+    doLast {
+        legacyAautoSdk.files.forEach { artifact ->
+            println("RESOLVED_LEGACY_AAUTO_ARTIFACT=${artifact.absolutePath}")
+        }
+    }
+}
+
 dependencies {
     // Pinned GeckoView Stable build for reproducible proof-of-concept builds.
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
