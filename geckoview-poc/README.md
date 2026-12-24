@@ -73,6 +73,7 @@ The projection path uses an unofficial legacy Android Auto OEM SDK. Whether Andr
 
 The projection activity now:
 
+- Sets GeckoView's `media.cubeb.backend=opensl` user preference before opening the first browser session as an experimental compatibility fallback for head units where the default AAudio backend cannot initialize audio reliably. This is a diagnostic workaround, not a confirmed fix for every device.
 - Enables GeckoView's `media.geckoview.audio_session_type.enabled` preference before opening the session. GeckoView ships this preference disabled by default for backwards compatibility.
 - Receives `MediaSession.Delegate` callbacks for media start/stop and W3C audio-session type changes.
 - Requests Android media audio focus when YouTube begins playback, using durable focus for normal video playback and transient focus for transient audio types.
@@ -102,3 +103,8 @@ The projection POC now mirrors the original app's media-service shape:
 - The diagnostic label still reports audio-focus grant/denial and Logcat records the audio output devices visible to Android.
 
 A successful build cannot prove audible output. Re-test this APK on the same phone/head unit. The uBlock Origin XPI and filter configuration are unchanged.
+
+
+### Audio backend fallback test
+
+The AA test branch now tries to select GeckoView/Cubeb's OpenSL ES backend before opening the session. Mozilla has documented an Android-specific AAudio initialization issue on some devices and a verified `media.cubeb.backend=opensl` workaround. Whether this applies to this head unit is not yet known. A successful CI build only confirms the preference code compiles; the same head unit must be retested for audible playback.
