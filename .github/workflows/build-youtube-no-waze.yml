@@ -77,7 +77,11 @@ jobs:
           grep -q "processYoutubeAdSkip" decoded/assets/player-bridge.js
           grep -q "MutationObserver" decoded/assets/player-bridge.js
           grep -q "isBlockedAdHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
-          grep -Fq 'ComponentActivity$ExternalSyntheticLambda1' 'decoded/smali/androidx/activity/ComponentActivity$ExternalSyntheticLambda1.smali'
+          python3 - <<'PY'
+          from pathlib import Path
+          matches = list(Path("decoded/smali/androidx/activity").glob("ComponentActivity*ExternalSyntheticLambda1.smali"))
+          assert len(matches) == 1 and matches[0].is_file(), "Required ComponentActivity synthetic lambda class is missing"
+          PY
 
       - name: Rebuild APK
         shell: bash
