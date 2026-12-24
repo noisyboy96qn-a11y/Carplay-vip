@@ -27,7 +27,7 @@ public final class GeckoCarActivity extends CarActivity {
     private GeckoSession session;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         GeckoRuntime runtime = MainActivity.getOrCreateRuntime(this);
@@ -63,7 +63,7 @@ public final class GeckoCarActivity extends CarActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         if (session != null) {
             session.close();
             session = null;
