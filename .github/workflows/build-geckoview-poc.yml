@@ -52,6 +52,24 @@ jobs:
           set -euo pipefail
           bash geckoview-poc/scripts/download-ublock-origin.sh
 
+      - name: Inspect legacy Android Auto SDK resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.martoreto/aauto-sdk" -name '*.aar' -print -quit)"
+          if [[ -z "$AAR" ]]; then
+            echo "AAR not found in module cache" >&2
+            exit 1
+          fi
+          echo "Resolved AAR: $AAR"
+          echo "=== values/ids.xml ==="
+          unzip -p "$AAR" res/values/ids.xml | nl -ba | sed -n '1,50p'
+          echo "=== AndroidManifest.xml ==="
+          unzip -p "$AAR" AndroidManifest.xml | head -c 4000 || true
+          echo
+          echo "=== dependency metadata ==="
+          find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.martoreto/aauto-sdk" -type f -maxdepth 5 -print
+
       - name: Build GeckoView POC
         shell: bash
         run: |
