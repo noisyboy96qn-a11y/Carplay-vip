@@ -427,17 +427,17 @@ new_engine = r"""    function getYouTubePlayer() {
     }
 
 """
-js = js.slice(0, start) + new_engine + js.slice(end)
+js = js[:start] + new_engine + js[end:]
 
-const oldCalls = """      handleYoutubeAds();
+old_calls = """      handleYoutubeAds();
       handleAutoUnmute();"""
-if (!js.includes(oldCalls)) throw new Error("Could not locate old ad-handler calls");
-js = js.replace(oldCalls, "      processYoutubeAdSkip();");
-const oldTimerEnd = """      handleAutoFullscreen();
+assert js.count(old_calls) == 1, "Could not locate old ad-handler calls"
+js = js.replace(old_calls, "      processYoutubeAdSkip();", 1)
+old_timer_end = """      handleAutoFullscreen();
     }, 250);"""
-if (!js.includes(oldTimerEnd)) throw new Error("Could not locate YouTube enhancement timer");
-js = js.replace(oldTimerEnd, """      handleAutoFullscreen();
-    }, 600);""");
+assert js.count(old_timer_end) == 1, "Could not locate YouTube enhancement timer"
+js = js.replace(old_timer_end, """      handleAutoFullscreen();
+    }, 600);""", 1)
 
 bridge.write_text(js, encoding="utf-8");
 
