@@ -204,10 +204,9 @@ for action in [
     assert count == 1, "Manifest query was not uniquely found: " + action
 manifest.write_text(text, encoding="utf-8")
 
-# Remove the obsolete Waze preview artwork.
-for path in list(root.rglob("*")):
-    if path.is_file() and "waze_preview_screen" in path.name.lower():
-        path.unlink()
+# Keep orphaned Waze preview artwork and its resource ID declarations intact. The settings card and all
+# code paths that displayed it have been removed; preserving these inert resource files keeps public.xml
+# and the compiled resource table consistent.
 
 # Keep automatic YouTube launch on app startup.
 launcher_marker = """    .line 292
