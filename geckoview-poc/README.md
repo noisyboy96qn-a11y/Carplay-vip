@@ -5,7 +5,8 @@ A standalone Android Gradle project to validate GeckoView and a signed uBlock Or
 ## Scope
 
 - Uses Java 17 and pinned GeckoView Stable `162.0.20261218144139`.
-- Requires Android 8.0 (API 26) or later.
+- Requires Android 8.0 (API 26) or later on a 64-bit ARM device.
+- Packages native libraries for `arm64-v8a` only; x86 and 32-bit ARM devices are not supported by this POC APK.
 - Compiles against Android 17 QPR2 (API 37.2), required by GeckoView and AndroidX dependencies.
 - Downloads the official Mozilla-signed Firefox XPI for uBlock Origin `1.78.2` at build time and verifies its SHA-256 before packaging it in APK assets.
 - On first launch, asks the user before granting uBlock Origin permissions. Private-browsing permission and data-collection permission are not granted.
@@ -30,7 +31,7 @@ The debug APK is generated at:
 geckoview-poc/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The GitHub Actions workflow downloads and verifies the same XPI, builds the APK, and uploads it as `GeckoView-POC-uBlock-Origin-debug`.
+The GitHub Actions workflow downloads and verifies the same XPI, builds the APK, checks that `arm64-v8a` is the only packaged native ABI, reports the APK size, and uploads it as `GeckoView-POC-uBlock-Origin-debug`.
 
 ## Important validation limits
 
