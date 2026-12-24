@@ -5,9 +5,30 @@
 
     <application
         android:allowBackup="false"
-        android:label="YouTube Car GeckoView POC"
+        android:label="YouTube Car GeckoView AA POC"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <meta-data
+            android:name="com.google.android.gms.version"
+            android:value="@integer/google_play_services_version" />
+
+        <service
+            android:name=".car.GeckoCarService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="YouTube Car GeckoView AA POC">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.google.android.gms.car.category.CATEGORY_PROJECTION" />
+                <category android:name="com.google.android.gms.car.category.CATEGORY_PROJECTION_OEM" />
+            </intent-filter>
+        </service>
 
         <activity
             android:name=".MainActivity"
