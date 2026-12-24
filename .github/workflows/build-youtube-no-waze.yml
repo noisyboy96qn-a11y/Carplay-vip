@@ -1,0 +1,109 @@
+name: Build YouTube-first APK without Waze bubble
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "YoutubeCar-v17-Personal.apk"
+      - ".github/scripts/remove_waze.py"
+      - ".github/workflows/build-youtube-no-waze.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: youtube-no-waze-apk-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Remove Waze, rebuild and sign APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download APKTool
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKTOOL_URL="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/iBotPeaches/Apktool/releases/latest \
+            | jq -r '[.assets[] | select(.name | test("^apktool_.*\\.jar$"))] | first | .browser_download_url')"
+          test -n "$APKTOOL_URL" && test "$APKTOOL_URL" != "null"
+          curl -fL "$APKTOOL_URL" -o apktool.jar
+
+      - name: Decode and remove Waze bubble
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s YoutubeCar-v17-Personal.apk
+          java -jar apktool.jar d YoutubeCar-v17-Personal.apk -o decoded --force
+          python3 .github/scripts/remove_waze.py decoded
+          if grep -R -n -E 'Lcom/otonoj1301/ytcar/waze/|Lcom/wazemod/api/' decoded/smali; then
+            echo "Waze bytecode reference remains after patch"
+            exit 1
+          fi
+          if grep -q 'com.wazemod.api.action' decoded/AndroidManifest.xml; then
+            echo "Waze package queries remain in manifest"
+            exit 1
+          fi
+
+      - name: Rebuild APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -jar apktool.jar b decoded -o app-unsigned.apk
+          test -s app-unsigned.apk
+          zipalign -f -v 4 app-unsigned.apk app-aligned.apk
+
+      - name: Generate signing key and sign APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v \
+            -keystore new-signing-key.jks \
+            -storepass changeit \
+            -keypass changeit \
+            -alias youtube-no-waze \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=YouTube No Waze Build, OU=APK Build, O=Personal, L=NA, ST=NA, C=US"
+          apksigner sign \
+            --ks new-signing-key.jks \
+            --ks-pass pass:changeit \
+            --key-pass pass:changeit \
+            --out YoutubeCar-YouTube-No-Waze.apk \
+            app-aligned.apk
+          apksigner verify --verbose --print-certs YoutubeCar-YouTube-No-Waze.apk
+          sha256sum YoutubeCar-YouTube-No-Waze.apk | tee YoutubeCar-YouTube-No-Waze.sha256
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: YoutubeCar-YouTube-No-Waze
+          path: |
+            YoutubeCar-YouTube-No-Waze.apk
+            YoutubeCar-YouTube-No-Waze.sha256
+          if-no-files-found: error
+          retention-days: 14
