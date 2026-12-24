@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon -p geckoview-poc :app:dependencies --configuration legacyAautoSdk
+          gradle --no-daemon -p geckoview-poc :app:resolveLegacyAautoSdkArtifacts
           AAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.martoreto/aauto-sdk" -name '*.aar' -print -quit)"
           if [[ -z "$AAR" ]]; then
             echo "Resolved AAuto SDK AAR not found in Gradle cache." >&2
