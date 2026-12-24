@@ -128,6 +128,11 @@ jobs:
             "com/otonoj1301/ytcar/ui/PlayerScreen\$ChromeClient.smali"
             "com/otonoj1301/ytcar/car/YTCarService.smali"
             "com/otonoj1301/ytcar/car/YTCarActivity.smali"
+            "com/google/android/apps/auto/sdk/CarActivityService.smali"
+            "com/google/android/apps/auto/sdk/CarActivity.smali"
+            "com/google/android/apps/auto/sdk/CarUiController.smali"
+            "com/google/android/apps/auto/sdk/StatusBarController.smali"
+            "com/google/android/apps/auto/sdk/MenuController.smali"
           )
           for rel in "${paths[@]}"; do
             src="$(find decoded/smali* -path "*/$rel" -print -quit)"
@@ -162,6 +167,23 @@ jobs:
           if [[ -f inspection/focused/com/otonoj1301/ytcar/car/YTCarActivity.smali ]]; then
             cat inspection/focused/com/otonoj1301/ytcar/car/YTCarActivity.smali
           fi
+
+          echo
+          echo "=== Google Auto SDK base class signatures ==="
+          for rel in \
+            "com/google/android/apps/auto/sdk/CarActivityService.smali" \
+            "com/google/android/apps/auto/sdk/CarActivity.smali" \
+            "com/google/android/apps/auto/sdk/CarUiController.smali" \
+            "com/google/android/apps/auto/sdk/StatusBarController.smali" \
+            "com/google/android/apps/auto/sdk/MenuController.smali"; do
+            src="inspection/focused/$rel"
+            if [[ -f "$src" ]]; then
+              echo "--- $rel"
+              grep -n -E '^\.class|^\.super|^\.implements|^\.method|^    \.locals|^    \.registers|^    invoke-|^    return' "$src" | head -n 500
+            else
+              echo "MISSING $rel"
+            fi
+          done
 
           echo
           echo "=== Automotive app descriptor ==="
