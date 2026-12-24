@@ -37,6 +37,13 @@ public final class MainActivity extends Activity {
     // GeckoRuntime is process-wide and must only be created once per process.
     private static GeckoRuntime runtime;
 
+    public static synchronized GeckoRuntime getOrCreateRuntime(android.content.Context context) {
+        if (runtime == null) {
+            runtime = GeckoRuntime.create(context.getApplicationContext());
+        }
+        return runtime;
+    }
+
     private GeckoSession session;
     private EditText addressBar;
     private TextView statusView;
@@ -51,9 +58,7 @@ public final class MainActivity extends Activity {
         statusView = findViewById(R.id.status_view);
         Button openButton = findViewById(R.id.open_button);
 
-        if (runtime == null) {
-            runtime = GeckoRuntime.create(getApplicationContext());
-        }
+        runtime = getOrCreateRuntime(this);
 
         session = new GeckoSession();
         session.setContentDelegate(new GeckoSession.ContentDelegate() {});
