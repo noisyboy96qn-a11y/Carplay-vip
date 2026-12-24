@@ -5,6 +5,7 @@ A standalone Android Gradle project to validate GeckoView before migrating any p
 ## Scope
 
 - Uses Java 17 and a pinned GeckoView Stable dependency.
+- Compiles against Android 17 QPR2 (API 37.2), required by the pinned GeckoView and AndroidX dependencies.
 - Opens `https://m.youtube.com/` in a GeckoView session.
 - Includes a small address field to test another URL.
 - Uses a separate application ID (`com.ltdat.ytcar.geckoviewpoc`) so it can be installed beside the current YouTube Car APK.
@@ -13,11 +14,11 @@ A standalone Android Gradle project to validate GeckoView before migrating any p
 
 ## Open in Android Studio
 
-Open the `geckoview-poc` directory as an existing Gradle project. Use JDK 17 and install Android SDK Platform 36 / Build Tools 36.0.0 when prompted.
+Open the `geckoview-poc` directory as an existing Gradle project. Use JDK 17 and install Android SDK Platform 37.2 / Build Tools 36.0.0 when prompted.
 
 ## Build from a command line
 
-From this directory, with Gradle 9.6.0 and Android SDK Platform 36 installed:
+From this directory, with Gradle 9.6.0 and Android SDK Platform 37.2 installed:
 
 ```bash
 gradle --no-daemon :app:assembleDebug
