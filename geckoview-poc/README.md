@@ -5,6 +5,7 @@ A standalone Android Gradle project to validate GeckoView before migrating any p
 ## Scope
 
 - Uses Java 17 and a pinned GeckoView Stable dependency.
+- Requires Android 8.0 (API 26) or later, matching GeckoView's declared minimum SDK.
 - Compiles against Android 17 QPR2 (API 37.2), required by the pinned GeckoView and AndroidX dependencies.
 - Opens `https://m.youtube.com/` in a GeckoView session.
 - Includes a small address field to test another URL.
