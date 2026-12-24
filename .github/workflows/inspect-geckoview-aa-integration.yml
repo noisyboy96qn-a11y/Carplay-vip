@@ -114,6 +114,53 @@ jobs:
             echo "MainActivity.smali not found" | tee inspection/MainActivity-first-260.txt
           fi
 
+      - name: Extract browser and projection service implementation details
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p inspection/focused
+          paths=(
+            "com/otonoj1301/ytcar/MainActivity.smali"
+            "com/otonoj1301/ytcar/ui/PlayerScreen.smali"
+            "com/otonoj1301/ytcar/ui/PlaybackWebView.smali"
+            "com/otonoj1301/ytcar/ui/PlayerScreen\$BrowserTab.smali"
+            "com/otonoj1301/ytcar/ui/PlayerScreen\$BrowserClient.smali"
+            "com/otonoj1301/ytcar/ui/PlayerScreen\$ChromeClient.smali"
+            "com/otonoj1301/ytcar/car/YTCarService.smali"
+          )
+          for rel in "${paths[@]}"; do
+            src="$(find decoded/smali* -path "*/$rel" -print -quit)"
+            if [[ -n "$src" ]]; then
+              dst="inspection/focused/$rel"
+              mkdir -p "$(dirname "$dst")"
+              cp "$src" "$dst"
+              echo "FOUND $rel ($(wc -l < "$src") lines)"
+            else
+              echo "MISSING $rel"
+            fi
+          done
+
+          echo
+          echo "=== PlaybackWebView implementation ==="
+          cat inspection/focused/com/otonoj1301/ytcar/ui/PlaybackWebView.smali
+
+          echo
+          echo "=== WebView integration call sites in PlayerScreen ==="
+          grep -n -E '^\.method|PlaybackWebView|Landroid/webkit/WebView;|addJavascriptInterface|evaluateJavascript|loadUrl|setWebViewClient|setWebChromeClient|CookieManager|setJavaScriptEnabled|new-instance' \
+            inspection/focused/com/otonoj1301/ytcar/ui/PlayerScreen.smali \
+            | head -n 500 | tee inspection/focused/playerscreen-webview-index.txt || true
+
+          echo
+          echo "=== Projection service implementation ==="
+          if [[ -f inspection/focused/com/otonoj1301/ytcar/car/YTCarService.smali ]]; then
+            cat inspection/focused/com/otonoj1301/ytcar/car/YTCarService.smali
+          fi
+
+          echo
+          echo "=== Automotive app descriptor ==="
+          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
+            | tee inspection/focused/automotive_app_desc.txt || true
+
       - name: Upload inspection report and relevant decoded files
         uses: actions/upload-artifact@v4
         with:
