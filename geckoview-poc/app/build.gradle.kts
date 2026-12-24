@@ -15,7 +15,8 @@ android {
         // A separate applicationId keeps this proof-of-concept installable
         // alongside the existing YouTube Car APK.
         applicationId = "com.ltdat.ytcar.geckoviewpoc"
-        minSdk = 24
+        // GeckoView 162 declares API 26 as its minimum supported Android version.
+        minSdk = 26
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
