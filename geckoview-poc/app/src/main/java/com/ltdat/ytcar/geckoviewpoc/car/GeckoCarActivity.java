@@ -38,6 +38,7 @@ public final class GeckoCarActivity extends CarActivity {
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
     private MediaSession activeMediaSession;
+    private TextView audioStatusView;
     private String audioSessionType = "auto";
     private int requestedFocusGain;
     private boolean hasAudioFocus;
@@ -62,6 +63,20 @@ public final class GeckoCarActivity extends CarActivity {
         root.addView(geckoView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Small diagnostic label so an AA test can distinguish focus denial
+        // from a decoder/output-route problem without attaching Logcat.
+        audioStatusView = new TextView(this);
+        audioStatusView.setText("Audio focus: waiting for YouTube");
+        audioStatusView.setTextSize(11);
+        audioStatusView.setPadding(10, 6, 10, 6);
+        audioStatusView.setTextColor(0xFFFFFFFF);
+        audioStatusView.setBackgroundColor(0xB0202020);
+        FrameLayout.LayoutParams audioStatusParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        root.addView(audioStatusView, audioStatusParams);
 
         String installedVersion = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .getString(PREF_UBLOCK_VERSION, "");
@@ -114,9 +129,9 @@ public final class GeckoCarActivity extends CarActivity {
                 activeMediaSession = mediaSession;
                 audioSessionType = type == null ? "auto" : type;
                 Log.i(TAG, "Web audio-session type changed: " + audioSessionType);
-                if (playbackActive) {
-                    requestAudioFocus(audioSessionType);
-                }
+                // GeckoView reports the W3C audio-session type before or as
+                // playback starts. Request matching platform focus at this point.
+                requestAudioFocus(audioSessionType);
             }
 
             @Override
@@ -205,11 +220,40 @@ public final class GeckoCarActivity extends CarActivity {
         int result = audioManager.requestAudioFocus(audioFocusRequest);
         hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         requestedFocusGain = hasAudioFocus ? focusGain : 0;
+        String focusLabel = hasAudioFocus
+                ? "Audio focus: granted"
+                : "Audio focus: DENIED (" + result + ")";
         Log.i(TAG, "requestAudioFocus(type=" + type + ") result=" + result
-                + ", granted=" + hasAudioFocus);
+                + ", granted=" + hasAudioFocus + ", " + outputDeviceSummary());
 
+        if (audioStatusView != null) {
+            audioStatusView.setText(focusLabel);
+        }
         if (!hasAudioFocus) {
             Log.w(TAG, "Android did not grant audio focus; video may remain silent");
+        }
+    }
+
+    private String outputDeviceSummary() {
+        if (audioManager == null || android.os.Build.VERSION.SDK_INT < 23) {
+            return "audio-output=unknown";
+        }
+        StringBuilder summary = new StringBuilder("audio-output=[");
+        android.media.AudioDeviceInfo[] devices =
+                audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        for (int i = 0; i < devices.length; i++) {
+            if (i > 0) summary.append(", ");
+            summary.append(devices[i].getProductName())
+                    .append(":type=").append(devices[i].getType());
+        }
+        return summary.append("]").toString();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (playbackActive) {
+            requestAudioFocus(audioSessionType);
         }
     }
 
@@ -220,6 +264,9 @@ public final class GeckoCarActivity extends CarActivity {
         switch (focusChange) {
             case AudioManager.AUDIOFOCUS_GAIN:
                 hasAudioFocus = true;
+                if (audioStatusView != null) {
+                    audioStatusView.setText("Audio focus: granted");
+                }
                 if (focusDucked && mediaSession != null) {
                     mediaSession.muteAudio(false);
                 }
@@ -244,6 +291,9 @@ public final class GeckoCarActivity extends CarActivity {
                 break;
 
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                if (audioStatusView != null) {
+                    audioStatusView.setText("Audio focus: temporarily lost");
+                }
                 resumeAfterFocusGain = playbackActive;
                 focusInterrupted = true;
                 playbackActive = false;
@@ -253,6 +303,9 @@ public final class GeckoCarActivity extends CarActivity {
                 break;
 
             case AudioManager.AUDIOFOCUS_LOSS:
+                if (audioStatusView != null) {
+                    audioStatusView.setText("Audio focus: lost");
+                }
                 focusInterrupted = false;
                 resumeAfterFocusGain = false;
                 playbackActive = false;
