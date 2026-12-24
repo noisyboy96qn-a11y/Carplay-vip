@@ -52,51 +52,48 @@ jobs:
           set -euo pipefail
           bash geckoview-poc/scripts/download-ublock-origin.sh
 
-      - name: Inspect legacy Android Auto SDK resources
+      - name: Prepare patched legacy Android Auto SDK AAR
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon -p geckoview-poc :app:compileDebugJavaWithJavac
-          AAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1" -path '*aauto-sdk*' -name '*.aar' -print -quit)"
+          gradle --no-daemon -p geckoview-poc :app:dependencies --configuration legacyAautoSdk
+          AAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.martoreto/aauto-sdk" -name '*.aar' -print -quit)"
           if [[ -z "$AAR" ]]; then
-            echo "AAR not found in module cache" >&2
+            echo "Resolved AAuto SDK AAR not found in Gradle cache." >&2
             exit 1
           fi
-          echo "Resolved AAR: $AAR"
-          echo "=== values/ids.xml ==="
-          unzip -p "$AAR" res/values/ids.xml | nl -ba | sed -n '1,50p'
-          echo "=== Patch invalid boolean-valued ID resources in Jetifier output ==="
-          python3 - <<'PY'
+
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          unzip -q "$AAR" -d "$TMP"
+          IDS="$TMP/res/values/ids.xml"
+          test -s "$IDS"
+
+          python3 - "$IDS" <<'PY'
           from pathlib import Path
           import re
+          import sys
 
-          roots = [Path.home() / ".gradle/caches/9.6.0/transforms"]
-          files = []
-          for root in roots:
-              if root.exists():
-                  files.extend(root.glob("**/jetified-aauto-sdk-v4.7/res/values/ids.xml"))
-          if not files:
-              raise SystemExit("Jetified AAuto SDK ids.xml was not found after javac dependency resolution")
-          for path in files:
-              text = path.read_text(encoding="utf-8")
-              text, count = re.subn(
-                  r'<item type="id" name="([^"]+)">\s*false\s*</item>',
-                  r'<item type="id" name="\1" />',
-                  text,
-              )
-              if count == 0:
-                  raise SystemExit(f"No invalid ID entries were patched in {path}")
-              path.write_text(text, encoding="utf-8")
-              print(f"Patched {count} invalid ID entries in {path}")
-              if re.search(r'<item type="id" name="[^"]+">\s*false\s*</item>', text):
-                  raise SystemExit(f"Invalid ID entries remain in {path}")
+          path = Path(sys.argv[1])
+          text = path.read_text(encoding="utf-8")
+          text, count = re.subn(
+              r'<item type="id" name="([^"]+)">\s*false\s*</item>',
+              r'<item type="id" name="\1" />',
+              text,
+          )
+          if count != 14:
+              raise SystemExit(f"Expected 14 malformed ID resources, patched {count}")
+          if re.search(r'<item type="id" name="[^"]+">\s*false\s*</item>', text):
+              raise SystemExit("Malformed boolean-valued ID resources remain")
+          path.write_text(text, encoding="utf-8")
+          print(f"Patched {count} malformed Android ID resources.")
           PY
 
-          echo "=== AndroidManifest.xml ==="
-          unzip -p "$AAR" AndroidManifest.xml | head -c 4000 || true
-          echo
-          echo "=== dependency metadata ==="
-          find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.martoreto/aauto-sdk" -type f -maxdepth 5 -print
+          mkdir -p geckoview-poc/app/libs
+          (cd "$TMP" && zip -qr "$GITHUB_WORKSPACE/geckoview-poc/app/libs/aauto-sdk-patched.aar" .)
+          unzip -t geckoview-poc/app/libs/aauto-sdk-patched.aar
+          echo "Patched AAR ready:"
+          ls -lh geckoview-poc/app/libs/aauto-sdk-patched.aar
 
       - name: Build GeckoView POC
         shell: bash
