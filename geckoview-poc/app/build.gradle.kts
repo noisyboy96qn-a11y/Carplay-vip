@@ -38,4 +38,8 @@ android {
 dependencies {
     // Pinned GeckoView Stable build for reproducible proof-of-concept builds.
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
+
+    // The legacy OEM projection SDK matches the service model used by the
+    // existing YouTube Car APK (CarActivityService -> CarActivity).
+    implementation("com.github.martoreto:aauto-sdk:v4.7")
 }
