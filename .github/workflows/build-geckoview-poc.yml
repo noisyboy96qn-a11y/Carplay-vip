@@ -58,6 +58,20 @@ jobs:
           set -euo pipefail
           gradle --no-daemon -p geckoview-poc :app:assembleDebug
 
+      - name: Verify ARM64-only APK and report size
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="geckoview-poc/app/build/outputs/apk/debug/app-debug.apk"
+          mapfile -t ABIS < <(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && NF >= 3 {print $2}' | sort -u)
+          printf 'Native ABIs packaged in APK: %s\\n' "${ABIS[*]:-none}"
+          if [[ "${#ABIS[@]}" -ne 1 || "${ABIS[0]}" != "arm64-v8a" ]]; then
+            echo "Expected only arm64-v8a native libraries." >&2
+            exit 1
+          fi
+          echo "APK size:"
+          du -h "$APK"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
