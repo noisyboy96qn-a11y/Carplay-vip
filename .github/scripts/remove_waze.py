@@ -493,7 +493,7 @@ replacement = """.method public static shouldInterceptAd(Landroid/webkit/WebReso
 """
 smali = method_re.sub(lambda match: replacement.rstrip(), smali, count=1)
 
-assert "->isBlockedAdHost(Ljava/lang/String;)Z" not in smali, "Ad host matcher already exists unexpectedly"
+assert ".method private static isBlockedAdHost(Ljava/lang/String;)Z" not in smali, "Ad host matcher method already exists unexpectedly"
 smali += """
 
 .method private static isBlockedAdHost(Ljava/lang/String;)Z
