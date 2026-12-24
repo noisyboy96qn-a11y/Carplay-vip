@@ -63,6 +63,9 @@ dependencies {
     implementation("com.android.support:recyclerview-v7:21.0.3")
     implementation("com.google.android.gms:play-services-base:11.4.0")
 
+    // OptIn and RequiresOptIn annotations used by the experimental GeckoView API.
+    implementation("androidx.annotation:annotation:1.9.1")
+
     // Newer AndroidX artifacts have unique namespaces under current AGP.
     implementation("androidx.vectordrawable:vectordrawable:1.1.0")
     implementation("androidx.vectordrawable:vectordrawable-animated:1.1.0")
