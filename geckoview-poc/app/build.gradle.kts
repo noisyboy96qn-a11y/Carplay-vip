@@ -55,6 +55,9 @@ dependencies {
     // Pinned GeckoView Stable build for reproducible proof-of-concept builds.
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
 
+    // Android Auto MediaBrowserServiceCompat / MediaSessionCompat integration.
+    implementation("androidx.media:media:1.8.0")
+
     // Resolve the upstream legacy OEM projection SDK in a separate configuration.
     // CI patches its malformed legacy ID resources into a local AAR before the app build.
     legacyAautoSdk("com.github.martoreto:aauto-sdk:v4.7")

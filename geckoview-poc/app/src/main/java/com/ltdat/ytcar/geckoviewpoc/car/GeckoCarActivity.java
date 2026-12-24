@@ -34,6 +34,8 @@ public final class GeckoCarActivity extends CarActivity {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private static volatile GeckoCarActivity currentActivity;
+
     private GeckoSession session;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
@@ -54,6 +56,7 @@ public final class GeckoCarActivity extends CarActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        currentActivity = this;
 
         GeckoRuntime runtime = MainActivity.getOrCreateRuntime(this);
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -119,6 +122,7 @@ public final class GeckoCarActivity extends CarActivity {
             @Override
             public void onActivated(GeckoSession geckoSession, MediaSession mediaSession) {
                 activeMediaSession = mediaSession;
+                Log.i(TAG, "Gecko media session activated");
             }
 
             @Override
@@ -138,13 +142,17 @@ public final class GeckoCarActivity extends CarActivity {
             public void onPlay(GeckoSession geckoSession, MediaSession mediaSession) {
                 activeMediaSession = mediaSession;
                 playbackActive = true;
-                Log.i(TAG, "Web media playback started; requesting audio focus");
+                Log.i(TAG, "Web media playback started; requesting focus and publishing system session");
+                GeckoPlaybackService.publishPlaybackState(
+                        GeckoCarActivity.this, GeckoPlaybackService.STATE_PLAYING);
                 requestAudioFocus(audioSessionType);
             }
 
             @Override
             public void onPause(GeckoSession geckoSession, MediaSession mediaSession) {
                 playbackActive = false;
+                GeckoPlaybackService.publishPlaybackState(
+                        GeckoCarActivity.this, GeckoPlaybackService.STATE_PAUSED);
                 if (!focusInterrupted) {
                     resumeAfterFocusGain = false;
                     abandonAudioFocus();
@@ -157,6 +165,8 @@ public final class GeckoCarActivity extends CarActivity {
                 focusInterrupted = false;
                 resumeAfterFocusGain = false;
                 focusDucked = false;
+                GeckoPlaybackService.publishPlaybackState(
+                        GeckoCarActivity.this, GeckoPlaybackService.STATE_STOPPED);
                 abandonAudioFocus();
             }
 
@@ -229,6 +239,10 @@ public final class GeckoCarActivity extends CarActivity {
         if (audioStatusView != null) {
             audioStatusView.setText(focusLabel);
         }
+        if (hasAudioFocus && activeMediaSession != null) {
+            // Explicitly release a previous focus-loss mute once Android grants focus.
+            activeMediaSession.muteAudio(false);
+        }
         if (!hasAudioFocus) {
             Log.w(TAG, "Android did not grant audio focus; video may remain silent");
         }
@@ -267,7 +281,7 @@ public final class GeckoCarActivity extends CarActivity {
                 if (audioStatusView != null) {
                     audioStatusView.setText("Audio focus: granted");
                 }
-                if (focusDucked && mediaSession != null) {
+                if (mediaSession != null) {
                     mediaSession.muteAudio(false);
                 }
                 focusDucked = false;
@@ -312,6 +326,8 @@ public final class GeckoCarActivity extends CarActivity {
                 if (mediaSession != null) {
                     mediaSession.pause();
                 }
+                GeckoPlaybackService.publishPlaybackState(
+                        GeckoCarActivity.this, GeckoPlaybackService.STATE_PAUSED);
                 abandonAudioFocus();
                 break;
 
@@ -344,6 +360,46 @@ public final class GeckoCarActivity extends CarActivity {
             session = null;
         }
         activeMediaSession = null;
+        if (currentActivity == this) currentActivity = null;
+        GeckoPlaybackService.publishPlaybackState(this, GeckoPlaybackService.STATE_STOPPED);
         super.onDestroy();
+    }
+
+    // Android Auto/system media transport callbacks are routed back to GeckoView.
+    public static void playFromMediaController() {
+        GeckoCarActivity activity = currentActivity;
+        if (activity != null) activity.mainHandler.post(() -> {
+            if (activity.activeMediaSession != null) activity.activeMediaSession.play();
+        });
+    }
+
+    public static void pauseFromMediaController() {
+        GeckoCarActivity activity = currentActivity;
+        if (activity != null) activity.mainHandler.post(() -> {
+            if (activity.activeMediaSession != null) activity.activeMediaSession.pause();
+        });
+    }
+
+    public static void stopFromMediaController() {
+        GeckoCarActivity activity = currentActivity;
+        if (activity != null) activity.mainHandler.post(() -> {
+            if (activity.activeMediaSession != null) activity.activeMediaSession.stop();
+        });
+    }
+
+    public static void seekFromMediaController(long positionMs) {
+        GeckoCarActivity activity = currentActivity;
+        if (activity != null) activity.mainHandler.post(() -> {
+            if (activity.activeMediaSession != null) {
+                activity.activeMediaSession.seekTo(positionMs / 1000.0, false);
+            }
+        });
+    }
+
+    public static void openYouTubeFromMediaController() {
+        GeckoCarActivity activity = currentActivity;
+        if (activity != null) activity.mainHandler.post(() -> {
+            if (activity.session != null) activity.session.loadUri(START_URL);
+        });
     }
 }

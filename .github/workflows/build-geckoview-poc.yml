@@ -116,7 +116,7 @@ jobs:
           du -h "$APK"
           echo "Android Auto projection service:"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml \
-            | grep -E 'GeckoCarService|CATEGORY_PROJECTION|CATEGORY_PROJECTION_OEM|com.google.android.gms.car.application'
+            | grep -E 'GeckoCarService|GeckoPlaybackService|CATEGORY_PROJECTION|CATEGORY_PROJECTION_OEM|com.google.android.gms.car.application|foregroundServiceType'
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

@@ -88,3 +88,17 @@ This targets the missing audio-focus integration observed on the first real-car 
 The projection POC targets API 34 while validating audio on Android 15+ devices. Android 15 restricts audio-focus requests for apps targeting API 35+ unless the app is top/foreground or running a foreground service. The POC requests focus as soon as GeckoView reports its W3C audio-session type and displays a small audio-focus status label on the car screen. The label reports whether Android granted focus; Logcat also records available audio output devices.
 
 This is a diagnostic build, not a production target-SDK decision. After confirming audio on the test head unit, choose a production-compliant foreground media service or another supported focus path before raising target SDK to 35+.
+
+
+## Android Auto system media-session and audio routing
+
+The projection POC now mirrors the original app's media-service shape:
+
+- `GeckoPlaybackService` exposes a `MediaBrowserServiceCompat` and active `MediaSessionCompat` to Android Auto/system media controllers.
+- The session is explicitly associated with `AudioManager.STREAM_MUSIC` for local media-volume routing.
+- Android Auto Play/Pause/Stop/Seek commands are forwarded to GeckoView's active web `MediaSession`.
+- GeckoView playback events update the system MediaSessionCompat state.
+- A foreground service of type `mediaPlayback` and a low-priority notification are started while video is playing; the manifest declares the corresponding Android 14+ permissions.
+- The diagnostic label still reports audio-focus grant/denial and Logcat records the audio output devices visible to Android.
+
+A successful build cannot prove audible output. Re-test this APK on the same phone/head unit. The uBlock Origin XPI and filter configuration are unchanged.
