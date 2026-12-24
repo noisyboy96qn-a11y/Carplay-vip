@@ -45,9 +45,6 @@ public final class GeckoCarActivity extends CarActivity {
     private int requestedFocusGain;
     private boolean hasAudioFocus;
     private boolean playbackActive;
-    private boolean focusInterrupted;
-    private boolean resumeAfterFocusGain;
-    private boolean focusDucked;
     private boolean destroyed;
 
     private final AudioManager.OnAudioFocusChangeListener audioFocusChangeListener =
@@ -153,18 +150,14 @@ public final class GeckoCarActivity extends CarActivity {
                 playbackActive = false;
                 GeckoPlaybackService.publishPlaybackState(
                         GeckoCarActivity.this, GeckoPlaybackService.STATE_PAUSED);
-                if (!focusInterrupted) {
-                    resumeAfterFocusGain = false;
-                    abandonAudioFocus();
-                }
+                // Do not retain focus after an explicit pause. System interruptions
+                // are delivered through notifySystemAudioFocusChange(), not onPause().
+                abandonAudioFocus();
             }
 
             @Override
             public void onStop(GeckoSession geckoSession, MediaSession mediaSession) {
                 playbackActive = false;
-                focusInterrupted = false;
-                resumeAfterFocusGain = false;
-                focusDucked = false;
                 GeckoPlaybackService.publishPlaybackState(
                         GeckoCarActivity.this, GeckoPlaybackService.STATE_STOPPED);
                 abandonAudioFocus();
@@ -224,7 +217,9 @@ public final class GeckoCarActivity extends CarActivity {
                 .setAudioAttributes(attributes)
                 .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
                 .setAcceptsDelayedFocusGain(false)
-                .setWillPauseWhenDucked(false)
+                // Ask Android to report ducking as a transient loss so GeckoView
+                // can suspend and resume its audio sources coherently.
+                .setWillPauseWhenDucked(true)
                 .build();
 
         int result = audioManager.requestAudioFocus(audioFocusRequest);
@@ -238,10 +233,6 @@ public final class GeckoCarActivity extends CarActivity {
 
         if (audioStatusView != null) {
             audioStatusView.setText(focusLabel);
-        }
-        if (hasAudioFocus && activeMediaSession != null) {
-            // Explicitly release a previous focus-loss mute once Android grants focus.
-            activeMediaSession.muteAudio(false);
         }
         if (!hasAudioFocus) {
             Log.w(TAG, "Android did not grant audio focus; video may remain silent");
@@ -282,37 +273,21 @@ public final class GeckoCarActivity extends CarActivity {
                     audioStatusView.setText("Audio focus: granted");
                 }
                 if (mediaSession != null) {
-                    mediaSession.muteAudio(false);
-                }
-                focusDucked = false;
-
-                if (focusInterrupted && resumeAfterFocusGain && mediaSession != null) {
-                    focusInterrupted = false;
-                    resumeAfterFocusGain = false;
-                    playbackActive = true;
-                    mediaSession.play();
-                } else {
-                    focusInterrupted = false;
-                    resumeAfterFocusGain = false;
+                    // Let GeckoView resume only the audible sources interrupted by
+                    // the system. Do not turn a focus callback into a user Play action.
+                    mediaSession.notifySystemAudioFocusChange(
+                            MediaSession.SYSTEM_AUDIO_FOCUS_GAIN);
                 }
                 break;
 
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                if (mediaSession != null) {
-                    mediaSession.muteAudio(true);
-                    focusDucked = true;
-                }
-                break;
-
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
                 if (audioStatusView != null) {
                     audioStatusView.setText("Audio focus: temporarily lost");
                 }
-                resumeAfterFocusGain = playbackActive;
-                focusInterrupted = true;
-                playbackActive = false;
-                if (resumeAfterFocusGain && mediaSession != null) {
-                    mediaSession.pause();
+                if (mediaSession != null) {
+                    mediaSession.notifySystemAudioFocusChange(
+                            MediaSession.SYSTEM_AUDIO_FOCUS_TRANSIENT_LOSS);
                 }
                 break;
 
@@ -320,11 +295,10 @@ public final class GeckoCarActivity extends CarActivity {
                 if (audioStatusView != null) {
                     audioStatusView.setText("Audio focus: lost");
                 }
-                focusInterrupted = false;
-                resumeAfterFocusGain = false;
                 playbackActive = false;
                 if (mediaSession != null) {
-                    mediaSession.pause();
+                    mediaSession.notifySystemAudioFocusChange(
+                            MediaSession.SYSTEM_AUDIO_FOCUS_PERMANENT_LOSS);
                 }
                 GeckoPlaybackService.publishPlaybackState(
                         GeckoCarActivity.this, GeckoPlaybackService.STATE_PAUSED);
@@ -332,7 +306,7 @@ public final class GeckoCarActivity extends CarActivity {
                 break;
 
             default:
-                Log.w(TAG, "Unhandled audio focus change: " + focusChange);
+                Log.w(TAG, "Unhandled Android audio-focus change: " + focusChange);
                 break;
         }
     }
@@ -350,9 +324,6 @@ public final class GeckoCarActivity extends CarActivity {
     public void onDestroy() {
         destroyed = true;
         playbackActive = false;
-        focusInterrupted = false;
-        resumeAfterFocusGain = false;
-        focusDucked = false;
         abandonAudioFocus();
 
         if (session != null) {
