@@ -67,3 +67,19 @@ The projection path uses an unofficial legacy Android Auto OEM SDK. Whether Andr
 4. Launch it and check screen rendering, touch/navigation input, video playback, audio, and whether uBlock Origin still filters requests.
 5. Exit the POC and confirm the original YouTube Car app still launches normally.
 
+
+
+## Android Auto audio route diagnostic
+
+This isolated branch starts from the earlier lightweight projection build (commit `a05cb13631fa44d1af92cc6696d320b7141410ea`). It deliberately does **not** include the additional `MediaBrowserServiceCompat`, `MediaSessionCompat`, or media-playback foreground service introduced in later audio experiments.
+
+The car screen has a **Test tiếng** button. While safely parked, tap it once:
+- The app requests normal `USAGE_MEDIA` / `CONTENT_TYPE_MOVIE` audio focus.
+- It plays a quiet 320 ms PCM tone directly through Android `AudioTrack`.
+- The overlay reports whether focus was granted and which output devices Android reports.
+
+Interpretation:
+- If the test tone is audible through the car speakers, Android Auto's app audio path works and the remaining problem is in GeckoView's web-media audio path.
+- If focus is denied or the tone is not audible, investigate Android Auto/head-unit audio routing and focus before changing GeckoView or YouTube.
+
+This branch is diagnostic only; a successful CI build does not prove that audio is audible on the vehicle.
