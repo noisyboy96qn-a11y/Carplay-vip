@@ -248,3 +248,328 @@ assert ".method public destroy()V" in player_text, "PlayerScreen.destroy() was u
 print("Waze bubble and connection feature removed.")
 print("MainActivity Waze methods/bridges removed:", len(removed_main_methods))
 print("PlayerScreen Waze methods/bridges removed:", len(removed_player_methods))
+
+
+# Upgrade YouTube ad handling to a conservative hybrid model.
+# The in-page Skip engine is authoritative; request filtering is only a selective
+# third-party GET subresource layer and never blocks top-level navigation.
+bridge = root / "assets/player-bridge.js"
+js = bridge.read_text(encoding="utf-8")
+
+js = js.replace(
+    "if (host.indexOf('youtube.com') < 0) return;",
+    "if (!(host === 'youtube.com' || host.endsWith('.youtube.com'))) return;"
+)
+js = js.replace(
+    "ytm-promoted-sparkles-web-renderer, ytm-ad-slot-renderer, ytd-ad-slot-renderer, ytm-banner-promo-renderer, .ytp-ad-overlay-container, .ytp-ad-message-container { display: none !important; }",
+    "ytm-promoted-sparkles-web-renderer, ytm-ad-slot-renderer, ytd-ad-slot-renderer, ytm-banner-promo-renderer { display: none !important; }"
+)
+
+old_audio_flag = "    var wasAdMuted = false;"
+new_audio_flag = """    // Ad handling never changes mute/volume or seeks the media element.
+    // This preserves the user's audio and playback choices.
+    var adState = 'NORMAL';
+    var adPlayer = null;
+    var adStartedAt = 0;
+    var adAttempts = 0;
+    var lastSkipAttemptAt = 0;
+    var verifyUntil = 0;
+    var adObserver = null;
+    var observedAdPlayer = null;
+    var adCheckScheduled = false;
+    var maxSkipAttempts = 4;
+    var skipRetryDelayMs = 1200;
+    var skipVerifyDelayMs = 1800;"""
+assert js.count(old_audio_flag) == 1, "Could not locate old ad-audio state"
+js = js.replace(old_audio_flag, new_audio_flag, 1)
+
+start = js.index("    function handleYoutubeAds() {")
+end = js.index("    function handleVoiceSearchAutoPlay()", start)
+new_engine = r"""    function getYouTubePlayer() {
+      return document.getElementById('movie_player') ||
+        document.querySelector('.html5-video-player');
+    }
+
+    function isYouTubeAdActive(player) {
+      return !!(player && player.classList &&
+        (player.classList.contains('ad-showing') ||
+         player.classList.contains('ad-interrupting')));
+    }
+
+    function isSkipButtonUsable(element) {
+      if (!element || element.disabled ||
+          element.getAttribute('aria-disabled') === 'true') return false;
+      var style;
+      try { style = window.getComputedStyle(element); } catch (e) { return false; }
+      if (!style || style.display === 'none' || style.visibility === 'hidden' ||
+          style.opacity === '0' || style.pointerEvents === 'none') return false;
+      var rect;
+      try { rect = element.getBoundingClientRect(); } catch (e) { return false; }
+      return !!(rect && rect.width > 1 && rect.height > 1);
+    }
+
+    function findYouTubeSkipButton(player) {
+      if (!player || !player.querySelectorAll) return null;
+      var nodes = player.querySelectorAll(
+        '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, ' +
+        '.ytp-ad-skip-button-slot button, button, [role="button"]'
+      );
+      for (var i = 0; i < nodes.length; i++) {
+        var element = nodes[i];
+        var classes = typeof element.className === 'string'
+          ? element.className : (element.getAttribute('class') || '');
+        var label = (element.getAttribute('aria-label') || '') + ' ' +
+          (element.getAttribute('title') || '') + ' ' +
+          (element.textContent || '');
+        var knownClass = /(^|\s)(ytp-ad-skip-button|ytp-ad-skip-button-modern|ytp-skip-ad-button)(\s|$)/.test(classes);
+        var explicitLabel = /skip\s*ads?|bỏ qua quảng cáo|bo qua quang cao/i.test(label);
+        if ((knownClass || explicitLabel) && isSkipButtonUsable(element)) return element;
+      }
+      return null;
+    }
+
+    function publishAdState() {
+      try { window.__YTCarAdState = adState; } catch (e) {}
+    }
+
+    function finishAd() {
+      adState = 'AD_ENDED';
+      adPlayer = null;
+      adAttempts = 0;
+      verifyUntil = 0;
+      publishAdState();
+      adState = 'NORMAL';
+      publishAdState();
+    }
+
+    function processYoutubeAdSkip() {
+      var player = getYouTubePlayer();
+      if (!player) return;
+      observeYouTubeAdPlayer(player);
+      var now = Date.now();
+      var active = isYouTubeAdActive(player);
+
+      if (!active) {
+        if (adState !== 'NORMAL') finishAd();
+        return;
+      }
+
+      if (adPlayer !== player || adState === 'NORMAL' || adState === 'AD_ENDED') {
+        adPlayer = player;
+        adState = 'AD_DETECTED';
+        adStartedAt = now;
+        adAttempts = 0;
+        lastSkipAttemptAt = 0;
+        verifyUntil = 0;
+        publishAdState();
+        adState = 'WAITING_SKIP';
+        publishAdState();
+      }
+
+      if (adState === 'VERIFY_RESULT') {
+        if (now < verifyUntil) return;
+        adState = 'WAITING_SKIP';
+        publishAdState();
+      }
+
+      if (adState !== 'WAITING_SKIP' || adAttempts >= maxSkipAttempts) return;
+      if (lastSkipAttemptAt && now - lastSkipAttemptAt < skipRetryDelayMs) return;
+
+      var skipButton = findYouTubeSkipButton(player);
+      if (!skipButton) return;
+
+      // Click only an enabled, visible YouTube skip control. Never seek the ad video.
+      adAttempts += 1;
+      lastSkipAttemptAt = now;
+      verifyUntil = now + skipVerifyDelayMs;
+      adState = 'SKIP_ATTEMPT';
+      publishAdState();
+      try {
+        skipButton.click();
+      } catch (e) {
+        adState = 'WAITING_SKIP';
+        publishAdState();
+        return;
+      }
+      adState = 'VERIFY_RESULT';
+      publishAdState();
+    }
+
+    function scheduleYouTubeAdCheck() {
+      if (adCheckScheduled) return;
+      adCheckScheduled = true;
+      var run = function () {
+        adCheckScheduled = false;
+        processYoutubeAdSkip();
+      };
+      if (window.requestAnimationFrame) window.requestAnimationFrame(run);
+      else window.setTimeout(run, 0);
+    }
+
+    function observeYouTubeAdPlayer(player) {
+      if (!window.MutationObserver || observedAdPlayer === player) return;
+      if (adObserver) {
+        try { adObserver.disconnect(); } catch (e) {}
+      }
+      observedAdPlayer = player;
+      adObserver = new MutationObserver(scheduleYouTubeAdCheck);
+      try {
+        adObserver.observe(player, {
+          attributes: true,
+          attributeFilter: ['class', 'disabled', 'aria-disabled'],
+          childList: true,
+          subtree: true
+        });
+      } catch (e) {
+        adObserver = null;
+        observedAdPlayer = null;
+      }
+    }
+
+"""
+js = js.slice(0, start) + new_engine + js.slice(end)
+
+const oldCalls = """      handleYoutubeAds();
+      handleAutoUnmute();"""
+if (!js.includes(oldCalls)) throw new Error("Could not locate old ad-handler calls");
+js = js.replace(oldCalls, "      processYoutubeAdSkip();");
+const oldTimerEnd = """      handleAutoFullscreen();
+    }, 250);"""
+if (!js.includes(oldTimerEnd)) throw new Error("Could not locate YouTube enhancement timer");
+js = js.replace(oldTimerEnd, """      handleAutoFullscreen();
+    }, 600);""");
+
+bridge.write_text(js, encoding="utf-8");
+
+# Narrow native network filtering to exact ad hosts, GET subresources only.
+helper = root / "smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali"
+smali = helper.read_text(encoding="utf-8")
+method_re = re.compile(
+    r"(?ms)^\.method public static shouldInterceptAd\(Landroid/webkit/WebResourceRequest;\)Landroid/webkit/WebResourceResponse;\s.*?^\.end method"
+)
+assert len(method_re.findall(smali)) == 1, "Could not uniquely locate shouldInterceptAd"
+replacement = """.method public static shouldInterceptAd(Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;
+    .locals 4
+
+    const/4 v0, 0x0
+    if-eqz p0, :return_null
+
+    invoke-interface {p0}, Landroid/webkit/WebResourceRequest;->isForMainFrame()Z
+    move-result v1
+    if-nez v1, :return_null
+
+    invoke-interface {p0}, Landroid/webkit/WebResourceRequest;->getMethod()Ljava/lang/String;
+    move-result-object v1
+    if-eqz v1, :check_url
+    const-string v2, "GET"
+    invoke-virtual {v1, v2}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    move-result v1
+    if-eqz v1, :return_null
+
+    :check_url
+    invoke-interface {p0}, Landroid/webkit/WebResourceRequest;->getUrl()Landroid/net/Uri;
+    move-result-object v1
+    if-eqz v1, :return_null
+    invoke-virtual {v1}, Landroid/net/Uri;->getHost()Ljava/lang/String;
+    move-result-object v1
+    invoke-static {v1}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->isBlockedAdHost(Ljava/lang/String;)Z
+    move-result v1
+    if-eqz v1, :return_null
+
+    new-instance v0, Landroid/webkit/WebResourceResponse;
+    new-instance v1, Ljava/io/ByteArrayInputStream;
+    const/4 v2, 0x0
+    new-array v2, v2, [B
+    invoke-direct {v1, v2}, Ljava/io/ByteArrayInputStream;-><init>([B)V
+    const-string v2, "text/plain"
+    const-string v3, "utf-8"
+    invoke-direct {v0, v2, v3, v1}, Landroid/webkit/WebResourceResponse;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/io/InputStream;)V
+    return-object v0
+
+    :return_null
+    const/4 v0, 0x0
+    return-object v0
+.end method
+"""
+smali = method_re.sub(lambda match: replacement.rstrip(), smali, count=1)
+
+assert "->isBlockedAdHost(Ljava/lang/String;)Z" not in smali, "Ad host matcher already exists unexpectedly"
+smali += """
+
+.method private static isBlockedAdHost(Ljava/lang/String;)Z
+    .locals 3
+
+    if-eqz p0, :not_blocked
+    invoke-virtual {p0}, Ljava/lang/String;->toLowerCase()Ljava/lang/String;
+    move-result-object p0
+
+    const-string v0, "doubleclick.net"
+    invoke-static {p0, v0}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->isHostOrSubdomain(Ljava/lang/String;Ljava/lang/String;)Z
+    move-result v1
+    if-nez v1, :blocked
+
+    const-string v0, "googlesyndication.com"
+    invoke-static {p0, v0}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->isHostOrSubdomain(Ljava/lang/String;Ljava/lang/String;)Z
+    move-result v1
+    if-nez v1, :blocked
+
+    const-string v0, "googleadservices.com"
+    invoke-static {p0, v0}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->isHostOrSubdomain(Ljava/lang/String;Ljava/lang/String;)Z
+    move-result v1
+    if-nez v1, :blocked
+
+    const-string v0, "adservice.google."
+    invoke-virtual {p0, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v1
+    if-eqz v1, :not_blocked
+    invoke-virtual {v0}, Ljava/lang/String;->length()I
+    move-result v1
+    invoke-virtual {p0}, Ljava/lang/String;->length()I
+    move-result v2
+    if-gt v2, v1, :blocked
+    goto :not_blocked
+
+    :blocked
+    const/4 v0, 0x1
+    return v0
+
+    :not_blocked
+    const/4 v0, 0x0
+    return v0
+.end method
+
+.method private static isHostOrSubdomain(Ljava/lang/String;Ljava/lang/String;)Z
+    .locals 2
+
+    if-eqz p0, :no_match
+    if-eqz p1, :no_match
+
+    invoke-virtual {p0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :match
+
+    const-string v0, "."
+    invoke-virtual {v0, p1}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    invoke-virtual {p0, v0}, Ljava/lang/String;->endsWith(Ljava/lang/String;)Z
+    move-result v0
+    if-eqz v0, :no_match
+
+    :match
+    const/4 v0, 0x1
+    return v0
+
+    :no_match
+    const/4 v0, 0x0
+    return v0
+.end method
+"""
+helper.write_text(smali, encoding="utf-8")
+
+assert "handleAutoUnmute" not in js, "Old auto-unmute handler remains"
+assert "handleYoutubeAds" not in js, "Old ad handler remains"
+assert "currentTime = v.duration" not in js, "Unsafe forced ad seeking remains"
+assert "processYoutubeAdSkip" in js
+assert "isBlockedAdHost" in smali
+print("Hybrid ad engine installed: state machine + DOM observer + safe watchdog.")
+print("Native filter restricted to exact ad hosts, GET subresources, never main-frame navigation.")
