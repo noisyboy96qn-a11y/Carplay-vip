@@ -1,4 +1,4 @@
-name: Build GeckoView POC
+name: Build GeckoView Android Auto POC
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build standalone GeckoView + uBlock Origin debug APK
+    name: Build GeckoView + uBlock Origin + Android Auto projection debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           gradle --no-daemon -p geckoview-poc :app:assembleDebug
 
-      - name: Verify ARM64-only APK and report size
+      - name: Verify ARM64-only APK and Android Auto projection manifest
         shell: bash
         run: |
           set -euo pipefail
@@ -71,11 +71,14 @@ jobs:
           fi
           echo "APK size:"
           du -h "$APK"
+          echo "Android Auto projection service:"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml \
+            | grep -E 'GeckoCarService|CATEGORY_PROJECTION|CATEGORY_PROJECTION_OEM|com.google.android.gms.car.application'
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: GeckoView-POC-uBlock-Origin-debug
+          name: GeckoView-AA-POC-uBlock-Origin-debug
           path: geckoview-poc/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
