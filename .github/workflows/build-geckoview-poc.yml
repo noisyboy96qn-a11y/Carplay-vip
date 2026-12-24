@@ -65,6 +65,33 @@ jobs:
           echo "Resolved AAR: $AAR"
           echo "=== values/ids.xml ==="
           unzip -p "$AAR" res/values/ids.xml | nl -ba | sed -n '1,50p'
+          echo "=== Patch invalid boolean-valued ID resources in Jetifier output ==="
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          roots = [Path.home() / ".gradle/caches/9.6.0/transforms"]
+          files = []
+          for root in roots:
+              if root.exists():
+                  files.extend(root.glob("**/jetified-aauto-sdk-v4.7/res/values/ids.xml"))
+          if not files:
+              raise SystemExit("Jetified AAuto SDK ids.xml was not found after javac dependency resolution")
+          for path in files:
+              text = path.read_text(encoding="utf-8")
+              text, count = re.subn(
+                  r'<item type="id" name="([^"]+)">\\s*false\\s*</item>',
+                  r'<item type="id" name="\\1" />',
+                  text,
+              )
+              if count == 0:
+                  raise SystemExit(f"No invalid ID entries were patched in {path}")
+              path.write_text(text, encoding="utf-8")
+              print(f"Patched {count} invalid ID entries in {path}")
+              if re.search(r'<item type="id" name="[^"]+">\\s*false\\s*</item>', text):
+                  raise SystemExit(f"Invalid ID entries remain in {path}")
+          PY
+
           echo "=== AndroidManifest.xml ==="
           unzip -p "$AAR" AndroidManifest.xml | head -c 4000 || true
           echo
