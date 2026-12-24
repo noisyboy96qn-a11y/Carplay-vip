@@ -318,11 +318,19 @@ new_engine = r"""    function getYouTubePlayer() {
         var element = nodes[i];
         var classes = typeof element.className === 'string'
           ? element.className : (element.getAttribute('class') || '');
-        var label = (element.getAttribute('aria-label') || '') + ' ' +
-          (element.getAttribute('title') || '') + ' ' +
-          (element.textContent || '');
+        var labelParts = [
+          element.getAttribute('aria-label') || '',
+          element.getAttribute('title') || '',
+          element.textContent || ''
+        ].map(function (value) {
+          return value.toLowerCase().replace(/\s+/g, ' ').trim();
+        });
         var knownClass = /(^|\s)(ytp-ad-skip-button|ytp-ad-skip-button-modern|ytp-skip-ad-button)(\s|$)/.test(classes);
-        var explicitLabel = /skip\s*ads?|bỏ qua quảng cáo|bo qua quang cao/i.test(label);
+        // Vietnamese YouTube UI may show only "Bỏ qua", without the word "quảng cáo".
+        // Match each label source independently to avoid missing it because attributes were concatenated.
+        var explicitLabel = labelParts.some(function (value) {
+          return /^(?:skip(?:\s+ads?)?|bỏ\s+qua(?:\s+quảng\s+cáo)?|bo\s+qua(?:\s+quang\s+cao)?)$/i.test(value);
+        });
         if ((knownClass || explicitLabel) && isSkipButtonUsable(element)) return element;
       }
       return null;
