@@ -56,9 +56,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon -p geckoview-poc :app:dependencies --configuration debugRuntimeClasspath > /tmp/geckoview-dependencies.txt
-          cat /tmp/geckoview-dependencies.txt | grep -E 'aauto-sdk|vectordrawable' || true
-          AAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.martoreto/aauto-sdk" -name '*.aar' -print -quit)"
+          gradle --no-daemon -p geckoview-poc :app:compileDebugJavaWithJavac
+          AAR="$(find "$HOME/.gradle/caches/modules-2/files-2.1" -path '*aauto-sdk*' -name '*.aar' -print -quit)"
           if [[ -z "$AAR" ]]; then
             echo "AAR not found in module cache" >&2
             exit 1
