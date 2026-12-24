@@ -35,7 +35,10 @@ android {
     }
 }
 
-val legacyAautoSdk by configurations.creating
+val legacyAautoSdk by configurations.creating {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+}
 
 dependencies {
     // Pinned GeckoView Stable build for reproducible proof-of-concept builds.
