@@ -1,7 +1,6 @@
 package com.ltdat.ytcar.geckoviewpoc;
 
 import android.app.Activity;
-import androidx.annotation.OptIn;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -12,7 +11,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
-import org.mozilla.geckoview.ExperimentalGeckoViewApi;
 import org.mozilla.geckoview.GeckoPreferenceController;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
@@ -85,7 +83,6 @@ public final class MainActivity extends Activity {
         );
     }
 
-    @OptIn(markerClass = ExperimentalGeckoViewApi.class)
     public static GeckoResult<Void> enableAudioSessionFocusBridge() {
         return GeckoPreferenceController.setGeckoPref(
                 "media.geckoview.audio_session_type.enabled",
