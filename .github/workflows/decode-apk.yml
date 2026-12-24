@@ -1,0 +1,85 @@
+name: Decode APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "YoutubeCar-v17-Personal.apk"
+      - ".github/workflows/decode-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: decode-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decode:
+    name: Decode APK with APKTool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download latest APKTool
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKTOOL_URL="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/iBotPeaches/Apktool/releases/latest \
+            | jq -r '[.assets[] | select(.name | test("^apktool_.*\\.jar$"))] | first | .browser_download_url')"
+          if [[ -z "$APKTOOL_URL" || "$APKTOOL_URL" == "null" ]]; then
+            echo "Could not find the APKTool JAR in the latest release."
+            exit 1
+          fi
+          curl -fL "$APKTOOL_URL" -o apktool.jar
+          java -jar apktool.jar --version
+
+      - name: Verify input APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="YoutubeCar-v17-Personal.apk"
+          test -s "$APK" || { echo "Input APK not found: $APK"; exit 1; }
+          file "$APK"
+          sha256sum "$APK" | tee input-apk-sha256.txt
+          ls -lh "$APK"
+
+      - name: Decode APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -jar apktool.jar d YoutubeCar-v17-Personal.apk \
+            --output decoded-apk --force 2>&1 | tee apktool-decode.log
+          test -f decoded-apk/AndroidManifest.xml
+          echo "Decoded files: $(find decoded-apk -type f | wc -l)"
+          du -sh decoded-apk
+
+      - name: Package decoded files
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip -qr decoded-apk-source.zip decoded-apk apktool-decode.log input-apk-sha256.txt
+          ls -lh decoded-apk-source.zip
+          sha256sum decoded-apk-source.zip | tee decoded-apk-source-sha256.txt
+
+      - name: Upload decoded APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: decoded-apk-source
+          path: |
+            decoded-apk-source.zip
+            decoded-apk-source-sha256.txt
+            apktool-decode.log
+          if-no-files-found: error
+          retention-days: 14
