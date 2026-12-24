@@ -11,6 +11,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
+import org.mozilla.geckoview.ExperimentalGeckoViewApi;
+import org.mozilla.geckoview.GeckoPreferenceController;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoSession;
@@ -60,11 +62,6 @@ public final class MainActivity extends Activity {
 
         runtime = getOrCreateRuntime(this);
 
-        session = new GeckoSession();
-        session.setContentDelegate(new GeckoSession.ContentDelegate() {});
-        session.open(runtime);
-        geckoView.setSession(session);
-
         addressBar.setText(START_URL);
         openButton.setOnClickListener(view -> loadAddress());
         addressBar.setOnEditorActionListener((view, actionId, event) -> {
@@ -75,6 +72,36 @@ public final class MainActivity extends Activity {
             return false;
         });
 
+        // GeckoView keeps this bridge disabled by default for compatibility.
+        // Enable it before opening a session so media playback can request
+        // matching Android audio focus.
+        enableAudioSessionFocusBridge().accept(
+                ignored -> runOnUiThread(() -> openBrowserSession(geckoView)),
+                error -> {
+                    Log.e(TAG, "Unable to enable GeckoView audio-session focus bridge", error);
+                    runOnUiThread(() -> openBrowserSession(geckoView));
+                }
+        );
+    }
+
+    @OptIn(markerClass = ExperimentalGeckoViewApi.class)
+    public static GeckoResult<Void> enableAudioSessionFocusBridge() {
+        return GeckoPreferenceController.setGeckoPref(
+                "media.geckoview.audio_session_type.enabled",
+                true,
+                GeckoPreferenceController.PREF_BRANCH_USER
+        );
+    }
+
+    private void openBrowserSession(GeckoView geckoView) {
+        if (isFinishing() || isDestroyed() || session != null) {
+            return;
+        }
+
+        session = new GeckoSession();
+        session.setContentDelegate(new GeckoSession.ContentDelegate() {});
+        session.open(runtime);
+        geckoView.setSession(session);
         installUBlockThenOpenYouTube();
     }
 
