@@ -96,10 +96,10 @@ public final class GeckoCarActivity extends CarActivity {
 
         setContentView(root);
 
-        // The audio-session preference must be applied before opening the
-        // GeckoSession or GeckoView will keep its legacy focus behavior.
-        MainActivity.enableAudioSessionFocusBridge().accept(
-                ignored -> mainHandler.post(() -> openYouTubeSession(runtime, geckoView)),
+        // Configure the OpenSL ES fallback and GeckoView's audio-session
+        // bridge before opening the session, so the first audio stream uses it.
+        MainActivity.configureAudioPreferences(
+                () -> mainHandler.post(() -> openYouTubeSession(runtime, geckoView)),
                 error -> {
                     Log.e(TAG, "Could not enable GeckoView audio-session preference", error);
                     // Continue with the explicit onPlay() focus request below.
