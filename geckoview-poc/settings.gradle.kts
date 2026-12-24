@@ -14,6 +14,10 @@ dependencyResolutionManagement {
         maven {
             url = uri("https://maven.mozilla.org/maven2/")
         }
+        // Legacy Android Auto OEM projection SDK used by the existing app.
+        maven {
+            url = uri("https://jitpack.io")
+        }
     }
 }
 
