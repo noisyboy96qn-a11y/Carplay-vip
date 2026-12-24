@@ -42,4 +42,8 @@ dependencies {
     // The legacy OEM projection SDK matches the service model used by the
     // existing YouTube Car APK (CarActivityService -> CarActivity).
     implementation("com.github.martoreto:aauto-sdk:v4.7")
+
+    // Newer AndroidX artifacts have unique namespaces under current AGP.
+    implementation("androidx.vectordrawable:vectordrawable:1.1.0")
+    implementation("androidx.vectordrawable:vectordrawable-animated:1.1.0")
 }
