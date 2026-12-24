@@ -17,7 +17,10 @@ android {
         applicationId = "com.ltdat.ytcar.geckoviewpoc"
         // GeckoView 162 declares API 26 as its minimum supported Android version.
         minSdk = 26
-        targetSdk = 35
+        // Android 15 restricts audio-focus requests for targetSdk 35+ unless
+        // the app is top/foreground or owns a media-playback foreground service.
+        // Keep this projection POC at 34 while validating the legacy AA host.
+        targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
 
