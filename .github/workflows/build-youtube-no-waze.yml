@@ -88,7 +88,9 @@ jobs:
           grep -q "isBlockedAdHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
           grep -q "isYouTubePageHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
           grep -q "No Content" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
-          grep -q "shouldInterceptAd(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
+          grep -q "shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
+          grep -q "shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
+          grep -q "currentPageHost" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
           python3 - <<'PY'
           from pathlib import Path
           matches = list(Path("decoded/smali/androidx/activity").glob("ComponentActivity*ExternalSyntheticLambda1.smali"))
