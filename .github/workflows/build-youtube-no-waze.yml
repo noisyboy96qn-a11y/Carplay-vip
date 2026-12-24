@@ -1,4 +1,4 @@
-name: Build YouTube-first APK with hybrid ad handling and no Waze
+name: Build YouTube-first APK without Waze bubble
 
 on:
   workflow_dispatch:
@@ -12,12 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: youtube-hybrid-apk-main
+  group: youtube-no-waze-apk-main
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Remove Waze, upgrade hybrid ad handling and sign APK
+    name: Remove Waze, rebuild and sign APK
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -60,7 +60,7 @@ jobs:
           test -n "$APKTOOL_URL" && test "$APKTOOL_URL" != "null"
           curl -fL "$APKTOOL_URL" -o apktool.jar
 
-      - name: Decode, remove Waze and upgrade ad handling
+      - name: Decode and remove Waze bubble
         shell: bash
         run: |
           set -euo pipefail
@@ -77,24 +77,21 @@ jobs:
             exit 1
           fi
 
-      - name: Verify hybrid ad handling and AndroidX classes
+      - name: Verify restored pre-hybrid baseline and AndroidX classes
         shell: bash
         run: |
           set -euo pipefail
           node --check decoded/assets/player-bridge.js
-          grep -q "processYoutubeAdSkip" decoded/assets/player-bridge.js
-          grep -q "MutationObserver" decoded/assets/player-bridge.js
-          grep -q "__YTCarAdDiagnostics" decoded/assets/player-bridge.js
-          grep -q "isBlockedAdHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
-          grep -q "isYouTubePageHost" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
-          grep -q "No Content" decoded/smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali
-          grep -q "shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
-          grep -q "shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
-          grep -q "currentPageHost" 'decoded/smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali'
+          if grep -q "processYoutubeAdSkip\|__YTCarAdDiagnostics\|isBlockedAdHost" .github/scripts/remove_waze.py; then
+            echo "Hybrid ad patch code remains in the restored patch script"
+            exit 1
+          fi
           python3 - <<'PY'
           from pathlib import Path
           matches = list(Path("decoded/smali/androidx/activity").glob("ComponentActivity*ExternalSyntheticLambda1.smali"))
           assert len(matches) == 1 and matches[0].is_file(), "Required ComponentActivity synthetic lambda class is missing"
+          main = Path("decoded/smali/com/otonoj1301/ytcar/MainActivity.smali").read_text(encoding="utf-8")
+          assert 'https://m.youtube.com/' in main, "YouTube-first startup behavior is missing"
           PY
 
       - name: Rebuild APK
@@ -115,22 +112,22 @@ jobs:
             -keypass changeit \
             -alias youtube-no-waze \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=YouTube Hybrid Ad Build, OU=APK Build, O=Personal, L=NA, ST=NA, C=US"
+            -dname "CN=YouTube No Waze Build, OU=APK Build, O=Personal, L=NA, ST=NA, C=US"
           apksigner sign \
             --ks new-signing-key.jks \
             --ks-pass pass:changeit \
             --key-pass pass:changeit \
-            --out YoutubeCar-Hybrid-Ad.apk \
+            --out YoutubeCar-YouTube-No-Waze.apk \
             app-aligned.apk
-          apksigner verify --verbose --print-certs YoutubeCar-Hybrid-Ad.apk
-          sha256sum YoutubeCar-Hybrid-Ad.apk | tee YoutubeCar-Hybrid-Ad.sha256
+          apksigner verify --verbose --print-certs YoutubeCar-YouTube-No-Waze.apk
+          sha256sum YoutubeCar-YouTube-No-Waze.apk | tee YoutubeCar-YouTube-No-Waze.sha256
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: YoutubeCar-Hybrid-Ad
+          name: YoutubeCar-YouTube-No-Waze
           path: |
-            YoutubeCar-Hybrid-Ad.apk
-            YoutubeCar-Hybrid-Ad.sha256
+            YoutubeCar-YouTube-No-Waze.apk
+            YoutubeCar-YouTube-No-Waze.sha256
           if-no-files-found: error
           retention-days: 14
