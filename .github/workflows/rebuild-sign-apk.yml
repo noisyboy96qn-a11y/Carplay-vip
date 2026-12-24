@@ -1,0 +1,130 @@
+name: Rebuild and sign APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-sign:
+    name: Decode, rebuild, and sign APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Validate signing secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          echo "All required signing secrets are configured."
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download latest APKTool
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKTOOL_URL="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/iBotPeaches/Apktool/releases/latest \
+            | jq -r '[.assets[] | select(.name | test("^apktool_.*\\.jar$"))] | first | .browser_download_url')"
+          if [[ -z "$APKTOOL_URL" || "$APKTOOL_URL" == "null" ]]; then
+            echo "Could not find the APKTool JAR in the latest release."
+            exit 1
+          fi
+          curl -fL "$APKTOOL_URL" -o apktool.jar
+          java -jar apktool.jar --version
+
+      - name: Check and decode input APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s YoutubeCar-v17-Personal.apk
+          file YoutubeCar-v17-Personal.apk
+          sha256sum YoutubeCar-v17-Personal.apk | tee input-apk-sha256.txt
+          java -jar apktool.jar d YoutubeCar-v17-Personal.apk --output decoded-apk --force
+
+      - name: Rebuild APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -jar apktool.jar b decoded-apk --output unsigned.apk
+          test -s unsigned.apk
+
+      - name: Align APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          zipalign -c -v 4 aligned.apk
+
+      - name: Sign APK with GitHub Secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release-keystore.jks
+          test -s release-keystore.jks
+
+          apksigner sign \
+            --ks release-keystore.jks \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out YoutubeCar-v17-Personal-signed.apk \
+            aligned.apk
+
+          apksigner verify --verbose --print-certs YoutubeCar-v17-Personal-signed.apk
+          zipalign -c -v 4 YoutubeCar-v17-Personal-signed.apk
+          sha256sum YoutubeCar-v17-Personal-signed.apk | tee signed-apk-sha256.txt
+
+          # Do not retain the private keystore in the workspace.
+          rm -f release-keystore.jks
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-apk
+          path: |
+            YoutubeCar-v17-Personal-signed.apk
+            signed-apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
