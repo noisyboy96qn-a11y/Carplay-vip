@@ -1,6 +1,7 @@
 package com.ltdat.ytcar.geckoviewpoc;
 
 import android.app.Activity;
+import androidx.annotation.OptIn;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
