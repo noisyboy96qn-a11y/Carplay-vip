@@ -67,3 +67,17 @@ The projection path uses an unofficial legacy Android Auto OEM SDK. Whether Andr
 4. Launch it and check screen rendering, touch/navigation input, video playback, audio, and whether uBlock Origin still filters requests.
 5. Exit the POC and confirm the original YouTube Car app still launches normally.
 
+
+
+## Android Auto audio-focus handling
+
+The projection activity now:
+
+- Enables GeckoView's `media.geckoview.audio_session_type.enabled` preference before opening the session. GeckoView ships this preference disabled by default for backwards compatibility.
+- Receives `MediaSession.Delegate` callbacks for media start/stop and W3C audio-session type changes.
+- Requests Android media audio focus when YouTube begins playback, using durable focus for normal video playback and transient focus for transient audio types.
+- Pauses/resumes or ducks the web media when Android reports focus changes, and releases focus when playback stops or the activity is destroyed.
+- Logs focus grant/denial and focus-change results with the `GeckoCarActivity` tag.
+
+This targets the missing audio-focus integration observed on the first real-car test. It still needs a real Android Auto retest because the head unit and phone audio-routing behavior are outside CI.
+
