@@ -45,6 +45,7 @@ public final class GeckoCarActivity extends CarActivity {
     private boolean focusInterrupted;
     private boolean resumeAfterFocusGain;
     private boolean focusDucked;
+    private boolean destroyed;
 
     private final AudioManager.OnAudioFocusChangeListener audioFocusChangeListener =
             focusChange -> mainHandler.post(() -> handleAudioFocusChange(focusChange));
@@ -93,7 +94,7 @@ public final class GeckoCarActivity extends CarActivity {
     }
 
     private void openYouTubeSession(GeckoRuntime runtime, GeckoView geckoView) {
-        if (isFinishing() || isDestroyed() || session != null) {
+        if (destroyed || session != null) {
             return;
         }
 
@@ -278,6 +279,7 @@ public final class GeckoCarActivity extends CarActivity {
 
     @Override
     public void onDestroy() {
+        destroyed = true;
         playbackActive = false;
         focusInterrupted = false;
         resumeAfterFocusGain = false;
