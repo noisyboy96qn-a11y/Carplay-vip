@@ -81,3 +81,10 @@ The projection activity now:
 
 This targets the missing audio-focus integration observed on the first real-car test. It still needs a real Android Auto retest because the head unit and phone audio-routing behavior are outside CI.
 
+
+
+## Android Auto audio-focus diagnostics
+
+The projection POC targets API 34 while validating audio on Android 15+ devices. Android 15 restricts audio-focus requests for apps targeting API 35+ unless the app is top/foreground or running a foreground service. The POC requests focus as soon as GeckoView reports its W3C audio-session type and displays a small audio-focus status label on the car screen. The label reports whether Android granted focus; Logcat also records available audio output devices.
+
+This is a diagnostic build, not a production target-SDK decision. After confirming audio on the test head unit, choose a production-compliant foreground media service or another supported focus path before raising target SDK to 35+.
