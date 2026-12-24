@@ -433,6 +433,11 @@ old_calls = """      handleYoutubeAds();
       handleAutoUnmute();"""
 assert js.count(old_calls) == 1, "Could not locate old ad-handler calls"
 js = js.replace(old_calls, "      processYoutubeAdSkip();", 1)
+
+# Remove the legacy auto-unmute routine separately; it sits after auto-fullscreen.
+auto_unmute_start = js.index("    function handleAutoUnmute() {")
+auto_unmute_end = js.index("    function handleDisableCaptions()", auto_unmute_start)
+js = js[:auto_unmute_start] + js[auto_unmute_end:]
 old_timer_end = """      handleAutoFullscreen();
     }, 250);"""
 assert js.count(old_timer_end) == 1, "Could not locate YouTube enhancement timer"
