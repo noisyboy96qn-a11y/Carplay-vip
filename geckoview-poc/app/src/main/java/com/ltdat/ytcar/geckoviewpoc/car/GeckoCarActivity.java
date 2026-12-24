@@ -1,6 +1,12 @@
 package com.ltdat.ytcar.geckoviewpoc.car;
 
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -12,6 +18,7 @@ import com.ltdat.ytcar.geckoviewpoc.MainActivity;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.MediaSession;
 
 /**
  * Minimal Android Auto projection smoke test. It intentionally exercises only
@@ -19,25 +26,38 @@ import org.mozilla.geckoview.GeckoView;
  * port of the original PlayerScreen browser chrome.
  */
 public final class GeckoCarActivity extends CarActivity {
+    private static final String TAG = "GeckoCarActivity";
     private static final String START_URL = "https://m.youtube.com/";
     private static final String PREFS_NAME = "geckoview_poc";
     private static final String PREF_UBLOCK_VERSION = "ublock_installed_version";
     private static final String UBLOCK_VERSION = "1.78.2";
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
     private GeckoSession session;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
+    private MediaSession activeMediaSession;
+    private String audioSessionType = "auto";
+    private int requestedFocusGain;
+    private boolean hasAudioFocus;
+    private boolean playbackActive;
+    private boolean focusInterrupted;
+    private boolean resumeAfterFocusGain;
+    private boolean focusDucked;
+
+    private final AudioManager.OnAudioFocusChangeListener audioFocusChangeListener =
+            focusChange -> mainHandler.post(() -> handleAudioFocusChange(focusChange));
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         GeckoRuntime runtime = MainActivity.getOrCreateRuntime(this);
-        session = new GeckoSession();
-        session.setContentDelegate(new GeckoSession.ContentDelegate() {});
-        session.open(runtime);
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
 
         FrameLayout root = new FrameLayout(this);
         GeckoView geckoView = new GeckoView(this);
-        geckoView.setSession(session);
         root.addView(geckoView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -59,15 +79,216 @@ public final class GeckoCarActivity extends CarActivity {
         }
 
         setContentView(root);
+
+        // The audio-session preference must be applied before opening the
+        // GeckoSession or GeckoView will keep its legacy focus behavior.
+        MainActivity.enableAudioSessionFocusBridge().accept(
+                ignored -> mainHandler.post(() -> openYouTubeSession(runtime, geckoView)),
+                error -> {
+                    Log.e(TAG, "Could not enable GeckoView audio-session preference", error);
+                    // Continue with the explicit onPlay() focus request below.
+                    mainHandler.post(() -> openYouTubeSession(runtime, geckoView));
+                }
+        );
+    }
+
+    private void openYouTubeSession(GeckoRuntime runtime, GeckoView geckoView) {
+        if (isFinishing() || isDestroyed() || session != null) {
+            return;
+        }
+
+        session = new GeckoSession();
+        session.setContentDelegate(new GeckoSession.ContentDelegate() {});
+        session.setMediaSessionDelegate(new MediaSession.Delegate() {
+            @Override
+            public void onActivated(GeckoSession geckoSession, MediaSession mediaSession) {
+                activeMediaSession = mediaSession;
+            }
+
+            @Override
+            public void onAudioSessionTypeChanged(
+                    GeckoSession geckoSession,
+                    MediaSession mediaSession,
+                    String type) {
+                activeMediaSession = mediaSession;
+                audioSessionType = type == null ? "auto" : type;
+                Log.i(TAG, "Web audio-session type changed: " + audioSessionType);
+                if (playbackActive) {
+                    requestAudioFocus(audioSessionType);
+                }
+            }
+
+            @Override
+            public void onPlay(GeckoSession geckoSession, MediaSession mediaSession) {
+                activeMediaSession = mediaSession;
+                playbackActive = true;
+                Log.i(TAG, "Web media playback started; requesting audio focus");
+                requestAudioFocus(audioSessionType);
+            }
+
+            @Override
+            public void onPause(GeckoSession geckoSession, MediaSession mediaSession) {
+                playbackActive = false;
+                if (!focusInterrupted) {
+                    resumeAfterFocusGain = false;
+                    abandonAudioFocus();
+                }
+            }
+
+            @Override
+            public void onStop(GeckoSession geckoSession, MediaSession mediaSession) {
+                playbackActive = false;
+                focusInterrupted = false;
+                resumeAfterFocusGain = false;
+                focusDucked = false;
+                abandonAudioFocus();
+            }
+
+            @Override
+            public void onDeactivated(GeckoSession geckoSession, MediaSession mediaSession) {
+                if (activeMediaSession == mediaSession && !playbackActive) {
+                    activeMediaSession = null;
+                    abandonAudioFocus();
+                }
+            }
+        });
+        session.open(runtime);
+        geckoView.setSession(session);
         session.loadUri(START_URL);
+    }
+
+    private int focusGainForType(String type) {
+        if ("ambient".equals(type)) {
+            return 0; // Ambient audio is allowed to mix without taking focus.
+        }
+        if ("transient".equals(type)) {
+            return AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
+        }
+        if ("transient-solo".equals(type)) {
+            return AudioManager.AUDIOFOCUS_GAIN_TRANSIENT;
+        }
+        // YouTube video/audio playback should hold normal media focus.
+        return AudioManager.AUDIOFOCUS_GAIN;
+    }
+
+    private void requestAudioFocus(String type) {
+        if (audioManager == null) {
+            Log.e(TAG, "AudioManager is unavailable");
+            return;
+        }
+
+        int focusGain = focusGainForType(type);
+        if (focusGain == 0) {
+            abandonAudioFocus();
+            return;
+        }
+
+        if (hasAudioFocus && audioFocusRequest != null && requestedFocusGain == focusGain) {
+            return;
+        }
+
+        abandonAudioFocus();
+
+        AudioAttributes attributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                .build();
+
+        audioFocusRequest = new AudioFocusRequest.Builder(focusGain)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .build();
+
+        int result = audioManager.requestAudioFocus(audioFocusRequest);
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        requestedFocusGain = hasAudioFocus ? focusGain : 0;
+        Log.i(TAG, "requestAudioFocus(type=" + type + ") result=" + result
+                + ", granted=" + hasAudioFocus);
+
+        if (!hasAudioFocus) {
+            Log.w(TAG, "Android did not grant audio focus; video may remain silent");
+        }
+    }
+
+    private void handleAudioFocusChange(int focusChange) {
+        MediaSession mediaSession = activeMediaSession;
+        Log.i(TAG, "Android audio focus changed: " + focusChange);
+
+        switch (focusChange) {
+            case AudioManager.AUDIOFOCUS_GAIN:
+                hasAudioFocus = true;
+                if (focusDucked && mediaSession != null) {
+                    mediaSession.muteAudio(false);
+                }
+                focusDucked = false;
+
+                if (focusInterrupted && resumeAfterFocusGain && mediaSession != null) {
+                    focusInterrupted = false;
+                    resumeAfterFocusGain = false;
+                    playbackActive = true;
+                    mediaSession.play();
+                } else {
+                    focusInterrupted = false;
+                    resumeAfterFocusGain = false;
+                }
+                break;
+
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                if (mediaSession != null) {
+                    mediaSession.muteAudio(true);
+                    focusDucked = true;
+                }
+                break;
+
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                resumeAfterFocusGain = playbackActive;
+                focusInterrupted = true;
+                playbackActive = false;
+                if (resumeAfterFocusGain && mediaSession != null) {
+                    mediaSession.pause();
+                }
+                break;
+
+            case AudioManager.AUDIOFOCUS_LOSS:
+                focusInterrupted = false;
+                resumeAfterFocusGain = false;
+                playbackActive = false;
+                if (mediaSession != null) {
+                    mediaSession.pause();
+                }
+                abandonAudioFocus();
+                break;
+
+            default:
+                Log.w(TAG, "Unhandled audio focus change: " + focusChange);
+                break;
+        }
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager != null && audioFocusRequest != null) {
+            audioManager.abandonAudioFocusRequest(audioFocusRequest);
+        }
+        audioFocusRequest = null;
+        requestedFocusGain = 0;
+        hasAudioFocus = false;
     }
 
     @Override
     public void onDestroy() {
+        playbackActive = false;
+        focusInterrupted = false;
+        resumeAfterFocusGain = false;
+        focusDucked = false;
+        abandonAudioFocus();
+
         if (session != null) {
             session.close();
             session = null;
         }
+        activeMediaSession = null;
         super.onDestroy();
     }
 }
