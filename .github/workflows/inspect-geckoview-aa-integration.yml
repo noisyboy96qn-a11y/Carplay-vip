@@ -127,6 +127,7 @@ jobs:
             "com/otonoj1301/ytcar/ui/PlayerScreen\$BrowserClient.smali"
             "com/otonoj1301/ytcar/ui/PlayerScreen\$ChromeClient.smali"
             "com/otonoj1301/ytcar/car/YTCarService.smali"
+            "com/otonoj1301/ytcar/car/YTCarActivity.smali"
           )
           for rel in "${paths[@]}"; do
             src="$(find decoded/smali* -path "*/$rel" -print -quit)"
@@ -154,6 +155,12 @@ jobs:
           echo "=== Projection service implementation ==="
           if [[ -f inspection/focused/com/otonoj1301/ytcar/car/YTCarService.smali ]]; then
             cat inspection/focused/com/otonoj1301/ytcar/car/YTCarService.smali
+          fi
+
+          echo
+          echo "=== Projection activity implementation ==="
+          if [[ -f inspection/focused/com/otonoj1301/ytcar/car/YTCarActivity.smali ]]; then
+            cat inspection/focused/com/otonoj1301/ytcar/car/YTCarActivity.smali
           fi
 
           echo
