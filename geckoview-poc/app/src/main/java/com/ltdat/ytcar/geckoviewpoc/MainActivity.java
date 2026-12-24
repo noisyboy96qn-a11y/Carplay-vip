@@ -71,14 +71,43 @@ public final class MainActivity extends Activity {
             return false;
         });
 
-        // GeckoView keeps this bridge disabled by default for compatibility.
-        // Enable it before opening a session so media playback can request
-        // matching Android audio focus.
-        enableAudioSessionFocusBridge().accept(
-                ignored -> runOnUiThread(() -> openBrowserSession(geckoView)),
+        // Select the OpenSL ES backend as an AA compatibility fallback, then
+        // enable GeckoView's audio-session bridge before opening the session.
+        configureAudioPreferences(
+                () -> runOnUiThread(() -> openBrowserSession(geckoView)),
                 error -> {
                     Log.e(TAG, "Unable to enable GeckoView audio-session focus bridge", error);
                     runOnUiThread(() -> openBrowserSession(geckoView));
+                }
+        );
+    }
+
+    public static void configureAudioPreferences(
+            Runnable onConfigured,
+            java.util.function.Consumer<Throwable> onFocusPreferenceError) {
+        GeckoPreferenceController.setGeckoPref(
+                "media.cubeb.backend",
+                "opensl",
+                GeckoPreferenceController.PREF_BRANCH_USER
+        ).accept(
+                ignored -> {
+                    Log.i(TAG, "Selected OpenSL ES audio backend for Android Auto compatibility test");
+                    enableAudioSessionFocusBridge().accept(
+                            value -> {
+                                Log.i(TAG, "Enabled GeckoView audio-session focus bridge");
+                                onConfigured.run();
+                            },
+                            onFocusPreferenceError
+                    );
+                },
+                backendError -> {
+                    // Keep the default backend if this GeckoView build does not accept the override.
+                    Log.w(TAG, "Could not select OpenSL ES; keeping GeckoView default audio backend",
+                            backendError);
+                    enableAudioSessionFocusBridge().accept(
+                            value -> onConfigured.run(),
+                            onFocusPreferenceError
+                    );
                 }
         );
     }
