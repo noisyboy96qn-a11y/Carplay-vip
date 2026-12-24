@@ -43,3 +43,27 @@ uBlock Origin is by Raymond Hill and contributors, licensed under GPL-3.0-only. 
 
 The release asset used is `uBlock0_1.78.2.firefox.signed.xpi`, SHA-256:
 `8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe`.
+
+
+## Android Auto projection smoke test
+
+This branch also declares a separate legacy OEM projection service:
+
+- `GeckoCarService` extends the same `CarActivityService` model used by the existing YouTube Car APK.
+- `GeckoCarActivity` displays a GeckoView session and opens `https://m.youtube.com/`.
+- Phone and car activities share one process-wide `GeckoRuntime`.
+- The car activity reuses the uBlock Origin profile created when the POC was first opened on the phone. Open the phone app once and allow the uBlock Origin installation before testing the projection service.
+- The application ID remains `com.ltdat.ytcar.geckoviewpoc`; the production app and its workflows are not modified.
+
+This is an **Android Auto engine/projection smoke test**, not a full port of the original YouTube Car interface. It does not yet include the original browser tabs, bookmarks, custom player controls, gestures, account UI, or every WebView bridge in `PlayerScreen`. Those need a separate port because the original app is an APK/Smali-based project and its screen depends on many Android WebView and AndroidX WebKit APIs.
+
+The projection path uses an unofficial legacy Android Auto OEM SDK. Whether Android Auto lists and launches a sideloaded projection app depends on the Android Auto build, phone settings, and head-unit compatibility. A successful APK build does not prove that the car will accept the service. Keep the production WebView app installed as the fallback.
+
+### Smoke-test steps
+
+1. Install this debug APK alongside the production app.
+2. Open **YouTube Car GeckoView AA POC** on the phone once. Confirm that uBlock Origin is installed and YouTube loads.
+3. Connect the phone to Android Auto and check whether **YouTube Car GeckoView AA POC** appears in the available custom/unknown-source apps.
+4. Launch it and check screen rendering, touch/navigation input, video playback, audio, and whether uBlock Origin still filters requests.
+5. Exit the POC and confirm the original YouTube Car app still launches normally.
+
