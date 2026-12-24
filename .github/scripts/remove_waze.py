@@ -518,30 +518,23 @@ js = js.replace(old_timer_end, """      handleAutoFullscreen();
 
 bridge.write_text(js, encoding="utf-8");
 
-# YouTube-scoped native request filtering. The current top-level WebView URL
-# must be a YouTube page; unrelated browsing is never filtered.
+# YouTube-scoped native request filtering.
+# BrowserClient records the page host on the UI-thread onPageStarted callback;
+# shouldInterceptRequest may run on a worker thread and only reads that volatile field.
 helper = root / "smali/com/otonoj1301/ytcar/mod/MediaButtonHelper.smali"
 smali = helper.read_text(encoding="utf-8")
 method_re = re.compile(
     r"(?ms)^\.method public static shouldInterceptAd\(Landroid/webkit/WebResourceRequest;\)Landroid/webkit/WebResourceResponse;\s.*?^\.end method"
 )
 assert len(method_re.findall(smali)) == 1, "Could not uniquely locate shouldInterceptAd"
-replacement = """.method public static shouldInterceptAd(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;
+replacement = """.method public static shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;
     .locals 7
 
     if-eqz p0, :return_null
     if-eqz p1, :return_null
 
-    # Scope by the current top-level page host, not the ad request host.
-    invoke-virtual {p0}, Landroid/webkit/WebView;->getUrl()Ljava/lang/String;
-    move-result-object v0
-    if-eqz v0, :return_null
-    invoke-static {v0}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;
-    move-result-object v0
-    if-eqz v0, :return_null
-    invoke-virtual {v0}, Landroid/net/Uri;->getHost()Ljava/lang/String;
-    move-result-object v0
-    invoke-static {v0}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->isYouTubePageHost(Ljava/lang/String;)Z
+    # Only filter requests when this BrowserClient is showing a YouTube page.
+    invoke-static {p0}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->isYouTubePageHost(Ljava/lang/String;)Z
     move-result v0
     if-eqz v0, :return_null
 
@@ -567,19 +560,19 @@ replacement = """.method public static shouldInterceptAd(Landroid/webkit/WebView
     move-result v0
     if-eqz v0, :return_null
 
-    # Return an explicit empty 204 response for a confirmed matching request.
+    # Return a small, explicit HTTP 204 response for confirmed ad-host requests.
     new-instance v0, Landroid/webkit/WebResourceResponse;
-    new-instance v1, Ljava/io/ByteArrayInputStream;
-    const/4 v2, 0x0
-    new-array v2, v2, [B
-    invoke-direct {v1, v2}, Ljava/io/ByteArrayInputStream;-><init>([B)V
-    const-string v3, "text/plain"
-    const-string v4, "utf-8"
-    const/16 v5, 0xcc
-    const-string v6, "No Content"
+    const-string v1, "text/plain"
+    const-string v2, "utf-8"
+    const/16 v3, 0xcc
+    const-string v4, "No Content"
     invoke-static {}, Ljava/util/Collections;->emptyMap()Ljava/util/Map;
-    move-result-object v2
-    invoke-direct {v0, v3, v4, v5, v6, v2, v1}, Landroid/webkit/WebResourceResponse;-><init>(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Map;Ljava/io/InputStream;)V
+    move-result-object v5
+    new-instance v6, Ljava/io/ByteArrayInputStream;
+    const/4 p0, 0x0
+    new-array p0, p0, [B
+    invoke-direct {v6, p0}, Ljava/io/ByteArrayInputStream;-><init>([B)V
+    invoke-direct/range {v0 .. v6}, Landroid/webkit/WebResourceResponse;-><init>(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Map;Ljava/io/InputStream;)V
     return-object v0
 
     :return_null
@@ -589,7 +582,7 @@ replacement = """.method public static shouldInterceptAd(Landroid/webkit/WebView
 """
 smali = method_re.sub(lambda match: replacement.rstrip(), smali, count=1)
 
-# Use strict host equality/subdomain matching; never substring-match a URL.
+# Strict exact-host or subdomain matching; URL text and query strings are never searched.
 smali += """
 
 .method private static isYouTubePageHost(Ljava/lang/String;)Z
@@ -720,14 +713,41 @@ smali += """
     return v0
 .end method
 """
-
-# Update only the BrowserClient call site so the filter can verify the top-level WebView URL.
+# The helper's static method reads the host captured onPageStarted by this BrowserClient.
 browser_client = root / "smali/com/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient.smali"
 browser_text = browser_client.read_text(encoding="utf-8")
+field_marker = ".field private final tab:Lcom/otonoj1301/ytcar/ui/PlayerScreen$BrowserTab;"
+assert browser_text.count(field_marker) == 1, "Could not locate BrowserClient instance fields"
+browser_text = browser_text.replace(
+    field_marker,
+    ".field private volatile currentPageHost:Ljava/lang/String;\n" + field_marker,
+    1
+)
+
+method_marker = ".method public onPageStarted(Landroid/webkit/WebView;Ljava/lang/String;Landroid/graphics/Bitmap;)V\n    .locals 1\n"
+assert browser_text.count(method_marker) == 1, "Could not uniquely locate BrowserClient.onPageStarted"
+host_update = """    const/4 v0, 0x0
+    iput-object v0, p0, Lcom/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient;->currentPageHost:Ljava/lang/String;
+    if-eqz p2, :ytcar_host_ready
+    invoke-static {p2}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;
+    move-result-object v0
+    if-eqz v0, :ytcar_host_ready
+    invoke-virtual {v0}, Landroid/net/Uri;->getHost()Ljava/lang/String;
+    move-result-object v0
+    if-eqz v0, :ytcar_host_ready
+    invoke-virtual {v0}, Ljava/lang/String;->toLowerCase()Ljava/lang/String;
+    move-result-object v0
+    iput-object v0, p0, Lcom/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient;->currentPageHost:Ljava/lang/String;
+    :ytcar_host_ready
+"""
+browser_text = browser_text.replace(method_marker, method_marker + host_update, 1)
+
 old_call = "invoke-static {p2}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->shouldInterceptAd(Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;"
-new_call = "invoke-static {p1, p2}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->shouldInterceptAd(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;"
-assert browser_text.count(old_call) == 1, "Could not uniquely locate BrowserClient request-filter call"
-browser_client.write_text(browser_text.replace(old_call, new_call, 1), encoding="utf-8")
+new_call = """iget-object v0, p0, Lcom/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient;->currentPageHost:Ljava/lang/String;
+    invoke-static {v0, p2}, Lcom/otonoj1301/ytcar/mod/MediaButtonHelper;->shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;"""
+assert browser_text.count(old_call) == 1, "Could not uniquely locate BrowserClient shouldInterceptRequest call"
+browser_text = browser_text.replace(old_call, new_call, 1)
+browser_client.write_text(browser_text, encoding="utf-8")
 helper.write_text(smali, encoding="utf-8")
 
 assert "handleAutoUnmute" not in js, "Old auto-unmute handler remains"
@@ -737,7 +757,8 @@ assert "processYoutubeAdSkip" in js
 assert "YTCarAdDiagnostics" in js
 assert "isBlockedAdHost" in smali
 assert "isYouTubePageHost" in smali
-assert "shouldInterceptAd(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)" in browser_text
+assert "shouldInterceptAd(Ljava/lang/String;Landroid/webkit/WebResourceRequest;)" in browser_text
+assert "currentPageHost" in browser_text
 assert "skipClickNoEffect" in js
 print("Hybrid ad engine installed: state machine + DOM observer + diagnostics.")
 print("Native filter is YouTube-scoped, exact-host, GET-subresource only, with 204 response.")
