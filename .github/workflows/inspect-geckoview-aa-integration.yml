@@ -216,7 +216,13 @@ jobs:
           echo "=== Auto SDK R classes ==="
           find decoded/smali -path '*google/android/apps/auto/sdk*' -name 'R*.smali' -print | tee inspection/focused/sdk-r-classes.txt
           echo "=== Auto SDK references to app resource IDs ==="
-          grep -R -n -E 'Lcom/otonoj1301/ytcar/R\\$|Lcom/google/android/apps/auto/sdk/R\\$|Lcom/google/android/gms/car/R\\          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
+          grep -R -n -E 'Lcom/otonoj1301/ytcar/R\$|Lcom/google/android/apps/auto/sdk/R\$|Lcom/google/android/gms/car/R\$' \
+            decoded/smali/com/google/android/apps/auto/sdk decoded/smali/com/google/android/gms/car 2>/dev/null \
+            | head -n 200 | tee inspection/focused/sdk-resource-references.txt || true
+
+          echo
+          echo "=== Automotive app descriptor ==="
+          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
             | tee inspection/focused/automotive_app_desc.txt || true
 
       - name: Upload inspection report and relevant decoded files
