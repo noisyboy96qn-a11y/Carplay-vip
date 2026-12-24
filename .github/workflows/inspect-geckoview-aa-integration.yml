@@ -15,10 +15,9 @@ concurrency:
 
 jobs:
   inspect:
-    name: Decode and inspect the existing YouTube Car APK
+    name: Decode and inspect original projection SDK
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,160 +32,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APKTOOL_URL="$(curl -fsSL \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/iBotPeaches/Apktool/releases/latest \
-            | jq -r '[.assets[] | select(.name | test("^apktool_.*\\.jar$"))] | first | .browser_download_url')"
+          APKTOOL_URL="$(curl -fsSL -H "Accept: application/vnd.github+json" https://api.github.com/repos/iBotPeaches/Apktool/releases/latest | jq -r '[.assets[] | select(.name | test("^apktool_.*\\.jar$"))] | first | .browser_download_url')"
           test -n "$APKTOOL_URL" && test "$APKTOOL_URL" != "null"
           curl -fL "$APKTOOL_URL" -o apktool.jar
           java -jar apktool.jar --version
 
-      - name: Decode original APK
+      - name: Decode original APK and inspect SDK
         shell: bash
         run: |
           set -euo pipefail
-          test -s YoutubeCar-v17-Personal.apk
-          sha256sum YoutubeCar-v17-Personal.apk | tee input-apk-sha256.txt
           java -jar apktool.jar d YoutubeCar-v17-Personal.apk -o decoded --force
-
-      - name: Inspect manifest, app entry points, and browser architecture
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p inspection
-          cp decoded/AndroidManifest.xml inspection/AndroidManifest.xml
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          manifest = ET.parse("decoded/AndroidManifest.xml").getroot()
-          app = manifest.find("application")
-          A = "{http://schemas.android.com/apk/res/android}"
-          out = []
-          out.append("PACKAGE: " + str(manifest.get("package")))
-          out.append("MIN SDK: " + str((manifest.find("uses-sdk") or {}).get(A + "minSdkVersion")))
-          out.append("TARGET SDK: " + str((manifest.find("uses-sdk") or {}).get(A + "targetSdkVersion")))
-          out.append("\\nAPPLICATION:")
-          if app is not None:
-              out.append("  name=" + str(app.get(A + "name")))
-              out.append("  label=" + str(app.get(A + "label")))
-              for tag in ("activity", "activity-alias", "service", "receiver", "provider", "meta-data"):
-                  for el in app.findall(tag):
-                      out.append(f"\\n<{tag}>")
-                      for k, v in el.attrib.items():
-                          out.append(f"  {k.rsplit('}', 1)[-1]}={v}")
-                      for filt in el.findall("intent-filter"):
-                          for child in list(filt):
-                              out.append(f"  {child.tag} {child.attrib}")
-          Path("inspection/manifest-summary.txt").write_text("\\n".join(out), encoding="utf-8")
-          print("\\n".join(out))
-          PY
-
-          echo
-          echo "=== Browser and Android Auto related classes ==="
-          find decoded/smali* -type f -name '*.smali' \
-            | grep -Ei '(MainActivity|PlaybackWebView|BrowserTab|PlayerScreen|CarApp|Auto|MediaSession|Browse)' \
-            | sort | tee inspection/relevant-classes.txt || true
-
-          echo
-          echo "=== Android Auto / Car App references ==="
-          grep -R -n -E 'androidx\\.car\\.app|com\\.google\\.android\\.gms\\.car|CarAppService|android\\.hardware\\.type\\.automotive|template\\.NAVIGATION|template\\.MEDIA' \
-            decoded/AndroidManifest.xml decoded/smali* 2>/dev/null \
-            | head -n 300 | tee inspection/car-references.txt || true
-
-          echo
-          echo "=== Browser component class declarations ==="
-          grep -R -n -E '^\\.class .* (L.*(MainActivity|PlaybackWebView|BrowserTab|PlayerScreen);)' \
-            decoded/smali* 2>/dev/null | tee inspection/browser-class-declarations.txt || true
-
-          echo
-          echo "=== Existing assets and resources summary ==="
-          find decoded/assets -maxdepth 2 -type f 2>/dev/null | sort | head -n 300 | tee inspection/assets-list.txt || true
-          find decoded/res -maxdepth 2 -type f 2>/dev/null | wc -l | tee inspection/resource-file-count.txt
-          find decoded/smali* -type f -name '*.smali' 2>/dev/null | wc -l | tee inspection/smali-class-count.txt
-
-          echo
-          echo "=== MainActivity smali (first 260 lines) ==="
-          MAIN="$(find decoded/smali* -path '*/com/otonoj1301/ytcar/MainActivity.smali' -print -quit)"
-          if [[ -n "$MAIN" ]]; then
-            sed -n '1,260p' "$MAIN" | tee inspection/MainActivity-first-260.txt
-          else
-            echo "MainActivity.smali not found" | tee inspection/MainActivity-first-260.txt
-          fi
-
-      - name: Extract browser and projection service implementation details
-        shell: bash
-        run: |
-          set -euo pipefail
           mkdir -p inspection/focused
-          paths=(
-            "com/otonoj1301/ytcar/MainActivity.smali"
-            "com/otonoj1301/ytcar/ui/PlayerScreen.smali"
-            "com/otonoj1301/ytcar/ui/PlaybackWebView.smali"
-            "com/otonoj1301/ytcar/ui/PlayerScreen\$BrowserTab.smali"
-            "com/otonoj1301/ytcar/ui/PlayerScreen\$BrowserClient.smali"
-            "com/otonoj1301/ytcar/ui/PlayerScreen\$ChromeClient.smali"
-            "com/otonoj1301/ytcar/car/YTCarService.smali"
-            "com/otonoj1301/ytcar/car/YTCarActivity.smali"
-            "com/google/android/apps/auto/sdk/CarActivityService.smali"
-            "com/google/android/apps/auto/sdk/CarActivity.smali"
-            "com/google/android/apps/auto/sdk/CarUiController.smali"
-            "com/google/android/apps/auto/sdk/StatusBarController.smali"
-            "com/google/android/apps/auto/sdk/MenuController.smali"
-          )
-          for rel in "${paths[@]}"; do
-            src="$(find decoded/smali* -path "*/$rel" -print -quit)"
-            if [[ -n "$src" ]]; then
-              dst="inspection/focused/$rel"
-              mkdir -p "$(dirname "$dst")"
-              cp "$src" "$dst"
-              echo "FOUND $rel ($(wc -l < "$src") lines)"
-            else
-              echo "MISSING $rel"
-            fi
-          done
-
-          echo
-          echo "=== PlaybackWebView implementation ==="
-          cat inspection/focused/com/otonoj1301/ytcar/ui/PlaybackWebView.smali
-
-          echo
-          echo "=== WebView integration call sites in PlayerScreen ==="
-          grep -n -E '^\.method|PlaybackWebView|Landroid/webkit/WebView;|addJavascriptInterface|evaluateJavascript|loadUrl|setWebViewClient|setWebChromeClient|CookieManager|setJavaScriptEnabled|new-instance' \
-            inspection/focused/com/otonoj1301/ytcar/ui/PlayerScreen.smali \
-            | head -n 500 | tee inspection/focused/playerscreen-webview-index.txt || true
-
-          echo
-          echo "=== Projection service implementation ==="
-          if [[ -f inspection/focused/com/otonoj1301/ytcar/car/YTCarService.smali ]]; then
-            cat inspection/focused/com/otonoj1301/ytcar/car/YTCarService.smali
-          fi
-
-          echo
-          echo "=== Projection activity implementation ==="
-          if [[ -f inspection/focused/com/otonoj1301/ytcar/car/YTCarActivity.smali ]]; then
-            cat inspection/focused/com/otonoj1301/ytcar/car/YTCarActivity.smali
-          fi
-
-          echo
-          echo "=== Google Auto SDK base class signatures ==="
-          for rel in \
-            "com/google/android/apps/auto/sdk/CarActivityService.smali" \
-            "com/google/android/apps/auto/sdk/CarActivity.smali" \
-            "com/google/android/apps/auto/sdk/CarUiController.smali" \
-            "com/google/android/apps/auto/sdk/StatusBarController.smali" \
-            "com/google/android/apps/auto/sdk/MenuController.smali"; do
-            src="inspection/focused/$rel"
-            if [[ -f "$src" ]]; then
-              echo "--- $rel"
-              grep -n -E '^\.class|^\.super|^\.implements|^\.method|^    \.locals|^    \.registers|^    invoke-|^    return' "$src" | head -n 500
-            else
-              echo "MISSING $rel"
-            fi
-          done
-
-          echo
-          echo "=== Legacy SDK package sizes and resource references ==="
           for pkg in \
             "com/google/android/apps/auto/sdk" \
             "com/google/android/gms/car" \
@@ -200,55 +56,41 @@ jobs:
             echo "$pkg: $count classes"
           done | tee inspection/focused/sdk-package-counts.txt
 
-          for cls in \
+          for rel in \
+            "com/google/android/apps/auto/sdk/CarActivityService.smali" \
+            "com/google/android/apps/auto/sdk/CarActivity.smali" \
             "com/google/android/gms/car/d.smali" \
-            "com/google/android/gms/car/e.smali"; do
-            src="decoded/smali/$cls"
+            "com/google/android/gms/car/e.smali" \
+            "com/otonoj1301/ytcar/car/YTCarService.smali" \
+            "com/otonoj1301/ytcar/car/YTCarActivity.smali"; do
+            src="decoded/smali/$rel"
             if [[ -f "$src" ]]; then
-              dst="inspection/focused/$cls"
+              dst="inspection/focused/$rel"
               mkdir -p "$(dirname "$dst")"
               cp "$src" "$dst"
-              echo "--- $cls"
-              sed -n '1,220p' "$src"
+              echo "FOUND $rel ($(wc -l < "$src") lines)"
+              echo "--- signatures"
+              grep -n -E '^\\.class|^\\.super|^\\.implements|^\\.method|^    invoke-|^    return' "$src" | head -n 250
+            else
+              echo "MISSING $rel"
             fi
-          done
+          done | tee inspection/focused/class-signatures.txt
 
           echo "=== Auto SDK R classes ==="
           find decoded/smali -path '*google/android/apps/auto/sdk*' -name 'R*.smali' -print | tee inspection/focused/sdk-r-classes.txt
-          echo "=== Auto SDK references to app resource IDs ==="
-          grep -R -n -E 'Lcom/otonoj1301/ytcar/R\$|Lcom/google/android/apps/auto/sdk/R\$|Lcom/google/android/gms/car/R\$' \
-            decoded/smali/com/google/android/apps/auto/sdk decoded/smali/com/google/android/gms/car 2>/dev/null \
-            | head -n 200 | tee inspection/focused/sdk-resource-references.txt || true
+          echo "=== SDK references to resource R classes ==="
+          grep -R -n -E 'Lcom/[^;]+/R\\$' decoded/smali/com/google/android/apps/auto/sdk decoded/smali/com/google/android/gms/car 2>/dev/null | head -n 150 | tee inspection/focused/sdk-resource-references.txt || true
 
-          echo
           echo "=== Automotive app descriptor ==="
-          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
-            | tee inspection/focused/automotive_app_desc.txt || true
+          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec cat {} \; | tee inspection/focused/automotive_app_desc.txt
 
-      - name: Upload inspection report and relevant decoded files
+          echo "=== Manifest service and activity components ==="
+          grep -n -A8 -B2 -E 'YTCarService|YTCarActivity|automotive_app_desc|CATEGORY_PROJECTION' decoded/AndroidManifest.xml | tee inspection/focused/manifest-aa.txt || true
+
+      - name: Upload inspection report
         uses: actions/upload-artifact@v4
         with:
           name: GeckoView-AA-integration-inspection
-          path: |
-            inspection/
-            input-apk-sha256.txt
-          if-no-files-found: error
-          retention-days: 14
- \
-            decoded/smali/com/google/android/apps/auto/sdk decoded/smali/com/google/android/gms/car 2>/dev/null \
-            | head -n 200 | tee inspection/focused/sdk-resource-references.txt || true
-
-          echo
-          echo "=== Automotive app descriptor ==="
-          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
-            | tee inspection/focused/automotive_app_desc.txt || true
-
-      - name: Upload inspection report and relevant decoded files
-        uses: actions/upload-artifact@v4
-        with:
-          name: GeckoView-AA-integration-inspection
-          path: |
-            inspection/
-            input-apk-sha256.txt
+          path: inspection/
           if-no-files-found: error
           retention-days: 14
