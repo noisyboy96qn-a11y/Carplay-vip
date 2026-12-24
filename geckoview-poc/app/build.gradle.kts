@@ -4,7 +4,12 @@ plugins {
 
 android {
     namespace = "com.ltdat.ytcar.geckoviewpoc"
-    compileSdk = 36
+    compileSdk {
+        // GeckoView Stable and its AndroidX dependencies require Android 17 QPR2 APIs.
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         // A separate applicationId keeps this proof-of-concept installable
