@@ -35,13 +35,22 @@ android {
     }
 }
 
+val legacyAautoSdk by configurations.creating
+
 dependencies {
     // Pinned GeckoView Stable build for reproducible proof-of-concept builds.
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
 
-    // The legacy OEM projection SDK matches the service model used by the
-    // existing YouTube Car APK (CarActivityService -> CarActivity).
-    implementation("com.github.martoreto:aauto-sdk:v4.7")
+    // Resolve the upstream legacy OEM projection SDK in a separate configuration.
+    // CI patches its malformed legacy ID resources into a local AAR before the app build.
+    legacyAautoSdk("com.github.martoreto:aauto-sdk:v4.7")
+    implementation(files("libs/aauto-sdk-patched.aar"))
+
+    // Transitive dependencies declared by the upstream AAuto SDK POM.
+    implementation("com.android.support:support-v4:21.0.3")
+    implementation("com.android.support:appcompat-v7:21.0.3")
+    implementation("com.android.support:recyclerview-v7:21.0.3")
+    implementation("com.google.android.gms:play-services-base:11.4.0")
 
     // Newer AndroidX artifacts have unique namespaces under current AGP.
     implementation("androidx.vectordrawable:vectordrawable:1.1.0")
