@@ -186,6 +186,53 @@ jobs:
           done
 
           echo
+          echo "=== Legacy SDK package sizes and resource references ==="
+          for pkg in \
+            "com/google/android/apps/auto/sdk" \
+            "com/google/android/gms/car" \
+            "com/google/android/gms/common" \
+            "android/support/car" \
+            "android/support/v4" \
+            "androidx/fragment"; do
+            dir="decoded/smali/$pkg"
+            count=0
+            if [[ -d "$dir" ]]; then count="$(find "$dir" -type f -name '*.smali' | wc -l)"; fi
+            echo "$pkg: $count classes"
+          done | tee inspection/focused/sdk-package-counts.txt
+
+          for cls in \
+            "com/google/android/gms/car/d.smali" \
+            "com/google/android/gms/car/e.smali"; do
+            src="decoded/smali/$cls"
+            if [[ -f "$src" ]]; then
+              dst="inspection/focused/$cls"
+              mkdir -p "$(dirname "$dst")"
+              cp "$src" "$dst"
+              echo "--- $cls"
+              sed -n '1,220p' "$src"
+            fi
+          done
+
+          echo "=== Auto SDK R classes ==="
+          find decoded/smali -path '*google/android/apps/auto/sdk*' -name 'R*.smali' -print | tee inspection/focused/sdk-r-classes.txt
+          echo "=== Auto SDK references to app resource IDs ==="
+          grep -R -n -E 'Lcom/otonoj1301/ytcar/R\\$|Lcom/google/android/apps/auto/sdk/R\\$|Lcom/google/android/gms/car/R\\          find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
+            | tee inspection/focused/automotive_app_desc.txt || true
+
+      - name: Upload inspection report and relevant decoded files
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeckoView-AA-integration-inspection
+          path: |
+            inspection/
+            input-apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+ \
+            decoded/smali/com/google/android/apps/auto/sdk decoded/smali/com/google/android/gms/car 2>/dev/null \
+            | head -n 200 | tee inspection/focused/sdk-resource-references.txt || true
+
+          echo
           echo "=== Automotive app descriptor ==="
           find decoded/res -path '*/xml/automotive_app_desc.xml' -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; \
             | tee inspection/focused/automotive_app_desc.txt || true
